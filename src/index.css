@@ -2,31 +2,20 @@
 
 @theme {
   --font-sans: "Plus Jakarta Sans", ui-sans-serif, system-ui, sans-serif;
-  --color-brand-bg: #dde6ed;
-  --color-brand-font: #27374d;
-  --color-brand-sidebar: #526d82;
-  --color-brand-contrast: #9db2bf;
-}
-
-:root {
-  --color-brand-bg: #dde6ed;
-  --color-brand-font: #27374d;
-  --color-brand-sidebar: #526d82;
-  --color-brand-contrast: #9db2bf;
 }
 
 html {
   font-family: "Plus Jakarta Sans", ui-sans-serif, system-ui, sans-serif;
   scroll-behavior: smooth;
-  background-color: #dde6ed;
-  color: #27374d;
+  background-color: #f5f2eb;
+  color: #161815;
 }
 
 body {
   margin: 0;
   font-family: "Plus Jakarta Sans", ui-sans-serif, system-ui, sans-serif;
-  background-color: #dde6ed;
-  color: #27374d;
+  background-color: #f5f2eb;
+  color: #161815;
   -webkit-font-smoothing: antialiased;
 }
 
@@ -36,7 +25,7 @@ body {
 }
 
 :focus-visible {
-  outline: 2px solid #27374d;
+  outline: 2px solid #161815;
   outline-offset: 2px;
 }
 
