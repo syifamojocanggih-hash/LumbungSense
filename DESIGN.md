@@ -1,13 +1,12 @@
-# DESIGN.md — LumbungSense
+# DESIGN.md — LumbungSense (Referensi JagaRuang)
 
 - **Identity:** LumbungSense, sistem AIoT pemantauan mikro-iklim (suhu & kelembapan relatif) pada dua wadah penyimpanan komoditas (beras, gabah, jagung) selama 48 jam untuk kompetisi Inovastra-Ku.
-- **Personality:** Agritech Editorial. Hangat, membumi, berbasis bukti eksperimen, tanpa klise SaaS.
+- **Visual Direction:** Mengikuti sistem desain JagaRuang — modern, bersih, berbasis kartu putih `rounded-3xl` di atas kanvas slate-mist `#DDE6ED`, dengan tombol pill `rounded-full`.
 - **Palette:**
-  - `#F7F3EA` (Krem Sekam — latar utama)
-  - `#EFE9DC` (Jerami Hangat — permukaan sekunder)
-  - `#18221A` (Arang Padi — teks utama)
-  - `#475449` (Lumut Redup — teks sekunder)
-  - `#1F5135` (Hijau Daun Padi — aksi utama & status aman)
-  - `#A8501E` (Terakota Gabah — aksen tunggal untuk sinyal LED/ambang kritis)
-- **Typography:** Fraunces (judul editorial), Plus Jakarta Sans (teks antarmuka), IBM Plex Mono (pembacaan telemetri sensor saja).
-- **Dials:** ENERGY 2 / RHYTHM 3 / MOTION 1.
+  - `#DDE6ED` (Latar utama slate-mist)
+  - `#FFFFFF` (Permukaan kartu & navbar)
+  - `#27374D` (Teks utama & heading)
+  - `#526D82` (Aksen utama, tombol pill, teks sekunder)
+  - `#9DB2BF` (Garis tepi & kontras halus)
+  - `#059669` / `#C05621` (Status aman / lembap kritis)
+- **Typography:** Plus Jakarta Sans (400–800, `font-black` untuk heading utama) dan IBM Plex Mono (khusus telemetri sensor).

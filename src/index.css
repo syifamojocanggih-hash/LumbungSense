@@ -1,53 +1,43 @@
 @import "tailwindcss";
 
-@layer base {
-  :root {
-    --bg-husk: #F7F3EA;
-    --bg-surface: #EFE9DC;
-    --ink-primary: #18221A;
-    --ink-muted: #475449;
-    --paddy-green: #1F5135;
-    --paddy-green-hover: #173E28;
-    --grain-amber: #A8501E;
-    --border-hair: #D4CBB8;
-  }
+@theme {
+  --font-sans: "Plus Jakarta Sans", ui-sans-serif, system-ui, sans-serif;
+  --color-brand-bg: #dde6ed;
+  --color-brand-font: #27374d;
+  --color-brand-sidebar: #526d82;
+  --color-brand-contrast: #9db2bf;
+}
 
-  html {
-    scroll-behavior: smooth;
-    background-color: var(--bg-husk);
-    color: var(--ink-primary);
-    font-family: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
-  }
+:root {
+  --color-brand-bg: #dde6ed;
+  --color-brand-font: #27374d;
+  --color-brand-sidebar: #526d82;
+  --color-brand-contrast: #9db2bf;
+}
 
-  body {
-    margin: 0;
-    background-color: var(--bg-husk);
-    color: var(--ink-primary);
-    line-height: 1.65;
-    -webkit-font-smoothing: antialiased;
-  }
+html {
+  font-family: "Plus Jakarta Sans", ui-sans-serif, system-ui, sans-serif;
+  scroll-behavior: smooth;
+  background-color: #dde6ed;
+  color: #27374d;
+}
 
-  h1, h2, h3, .font-display {
-    font-family: 'Fraunces', Georgia, serif;
-    letter-spacing: -0.02em;
-    line-height: 1.15;
-  }
+body {
+  margin: 0;
+  font-family: "Plus Jakarta Sans", ui-sans-serif, system-ui, sans-serif;
+  background-color: #dde6ed;
+  color: #27374d;
+  -webkit-font-smoothing: antialiased;
+}
 
-  .font-wordmark {
-    font-family: 'Syne', sans-serif;
-    letter-spacing: -0.03em;
-    line-height: 0.92;
-  }
+.font-mono-tech {
+  font-family: "IBM Plex Mono", ui-monospace, SFMono-Regular, monospace;
+  font-variant-numeric: tabular-nums;
+}
 
-  .font-mono-tech {
-    font-family: 'IBM Plex Mono', ui-monospace, SFMono-Regular, monospace;
-    font-variant-numeric: tabular-nums;
-  }
-
-  :focus-visible {
-    outline: 2px solid var(--paddy-green);
-    outline-offset: 3px;
-  }
+:focus-visible {
+  outline: 2px solid #27374d;
+  outline-offset: 2px;
 }
 
 @media (prefers-reduced-motion: reduce) {
