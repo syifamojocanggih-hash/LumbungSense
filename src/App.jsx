@@ -33,8 +33,9 @@ export default function App() {
     <div className="flex min-h-screen flex-col bg-[#DDE6ED] font-sans text-[#27374D] antialiased">
       <Navbar />
 
-      <main className="mx-auto w-full max-w-7xl flex-1 space-y-20 px-4 py-6 sm:px-6 lg:px-8">
-        <HeroSection />
+      <HeroSection />
+
+      <main className="mx-auto w-full max-w-7xl flex-1 space-y-20 px-4 py-10 sm:px-6 lg:px-8">
 
         {/* METRICS & SPEC BAR (gaya JagaRuang) */}
         <section

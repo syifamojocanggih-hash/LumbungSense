@@ -1,142 +1,161 @@
 import { useState } from 'react';
 
-const SCENARIOS = {
-  aman: {
-    label: 'Kondisi Stabil',
-    wadahA: { rh: '63.4%', suhu: '28.9°C', status: 'Tertutup (Jadwal)' },
-    wadahB: { rh: '61.8%', suhu: '28.6°C', status: 'Tertutup (LED Padam)' },
-    ledNyala: false,
-    bmkg: 'Berawan, 70% RH',
+const HERO_PILLARS = [
+  {
+    id: 'dht22',
+    title: 'Sensor Ganda DHT22',
+    desc: 'Kalibrasi silang 30 menit menyamakan titik nol.',
+    href: '#eksperimen',
   },
-  kritis: {
-    label: 'Lembap Kritis',
-    wadahA: { rh: '74.2%', suhu: '29.8°C', status: 'Tertutup (Tunggu Jam)' },
-    wadahB: { rh: '73.1%', suhu: '29.4°C', status: 'Buka (LED Menyala)' },
-    ledNyala: true,
-    bmkg: 'Cerah, 64% RH',
+  {
+    id: 'bmkg',
+    title: 'Konteks Cuaca BMKG',
+    desc: 'Data adm4 ditarik tiap 3 jam sebelum buka wadah.',
+    href: '#arsitektur',
   },
-};
+  {
+    id: 'led',
+    title: 'Sinyal LED NodeMCU',
+    desc: 'Menyala saat RH dan Delta aman untuk ventilasi.',
+    href: '#simulasi',
+  },
+];
+
+const HERO_SPECS = [
+  { value: '48 Jam', label: 'Logging mikro-iklim nonstop' },
+  { value: '2x DHT22', label: 'Sensor simetris terkalibrasi' },
+  { value: '>= 90%', label: 'Target sampel valid (CP-2)' },
+];
 
 export default function HeroSection() {
-  const [scenarioKey, setScenarioKey] = useState('aman');
-  const current = SCENARIOS[scenarioKey];
+  const [activePillar, setActivePillar] = useState('dht22');
 
   return (
-    <section
-      id="atas"
-      className="relative grid grid-cols-1 items-center gap-8 pt-4 sm:pt-8 lg:grid-cols-12 lg:gap-12"
-    >
-      {/* Kolom Kiri: Tipografi Hero Tebal & CTA Pill (gaya JagaRuang) */}
-      <div className="relative z-10 min-w-0 space-y-6 text-left lg:col-span-6">
-        <h1 className="text-4xl font-black leading-[1.12] tracking-tight text-[#27374D] sm:text-5xl lg:text-[3.4rem]">
-          Pantau Mikro-Iklim Lumbung Dengan Cerdas!
-        </h1>
+    <section id="atas" className="relative w-full overflow-hidden border-b border-[#9DB2BF]/40 bg-[#DDE6ED]">
+      {/* Foto lumbung penuh (full-bleed) seperti referensi awal */}
+      <div
+        aria-hidden="true"
+        className="absolute inset-0 bg-cover bg-no-repeat"
+        style={{
+          backgroundImage: "url('/hero-lumbung.jpg')",
+          backgroundPosition: '54% 72%',
+        }}
+      />
 
-        <p className="max-w-xl text-base leading-relaxed text-[#526D82] sm:text-lg">
-          Bandingkan wadah kontrol berjadwal tetap (Wadah A) dan wadah perlakuan indikator LED
-          NodeMCU ESP8266 (Wadah B) selama 48 jam nonstop dengan konteks cuaca BMKG.
+      {/* Gradasi atas #DDE6ED (menyatu dengan palet JagaRuang) dan gelap di bawah untuk teks */}
+      <div
+        aria-hidden="true"
+        className="absolute inset-0"
+        style={{
+          background:
+            'linear-gradient(180deg, rgba(221,230,237,1) 0%, rgba(221,230,237,0.92) 24%, rgba(221,230,237,0.18) 48%, rgba(221,230,237,0) 70%, rgba(23,33,46,0.88) 100%)',
+        }}
+      />
+
+      {/* Scrim kiri halus hanya di belakang teks kiri */}
+      <div
+        aria-hidden="true"
+        className="absolute inset-y-0 left-0 w-full lg:w-[46%]"
+        style={{
+          background:
+            'linear-gradient(90deg, rgba(221,230,237,0.86) 0%, rgba(221,230,237,0.55) 60%, rgba(221,230,237,0) 100%)',
+        }}
+      />
+
+      <div className="relative z-10 mx-auto max-w-7xl px-4 pt-7 pb-9 sm:px-6 md:pt-9 md:pb-12 lg:px-8">
+        <p className="text-[11px] font-bold tracking-[0.2em] text-[#526D82] uppercase">
+          Sistem AIoT Penyimpanan Komoditas
         </p>
 
-        <div className="flex flex-wrap items-center gap-4 pt-2">
-          <a
-            href="#simulasi"
-            className="inline-flex min-h-[48px] items-center justify-center gap-2 rounded-full bg-[#526D82] px-8 py-3 text-sm font-bold text-white shadow-md transition-all hover:bg-[#27374D]"
-          >
-            Uji Simulasi Kontrol
-          </a>
-          <a
-            href="#tiga-pilar"
-            className="inline-flex min-h-[48px] items-center justify-center rounded-full border border-[#9DB2BF] bg-white px-7 py-3 text-sm font-bold text-[#27374D] shadow-xs transition-all hover:bg-[#DDE6ED]/60"
-          >
-            Pelajari Sistem
-          </a>
+        {/* Wordmark penuh di atas atap lumbung dengan font Plus Jakarta Sans */}
+        <div className="mt-1.5 w-full overflow-hidden select-none">
+          <span className="block w-full text-[clamp(2rem,7.2vw,6.2rem)] font-black leading-[0.95] tracking-[-0.04em] text-[#27374D] uppercase">
+            LumbungSense
+          </span>
         </div>
-      </div>
 
-      {/* Kolom Kanan: Visual Lumbung Modern + Panel Telemetri Simulasi */}
-      <div className="relative min-w-0 lg:col-span-6">
-        <div className="overflow-hidden rounded-3xl border border-[#9DB2BF]/50 bg-white p-3 shadow-lg">
-          <div className="relative aspect-[16/10] w-full overflow-hidden rounded-2xl bg-[#DDE6ED]/40">
-            <img
-              src="/hero-lumbung.jpg"
-              alt="Ilustrasi lumbung penyimpanan komoditas modern LumbungSense"
-              className="h-full w-full object-cover object-center"
-            />
-          </div>
+        <div className="mt-6 grid gap-6 lg:mt-7 lg:grid-cols-12 lg:items-start">
+          {/* Kolom Kiri: Headline + Copy + CTA Pill gaya JagaRuang */}
+          <div className="min-w-0 lg:col-span-5">
+            <h1 className="text-[clamp(1.65rem,3vw,2.45rem)] font-black leading-[1.15] tracking-tight text-[#27374D]">
+              Pantau Mikro-Iklim Lumbung Secara Cerdas!
+            </h1>
+            <p className="mt-3.5 max-w-md text-sm leading-relaxed font-medium text-[#27374D]/90 sm:text-base">
+              Bandingkan wadah kontrol berjadwal tetap (Wadah A) dan wadah perlakuan indikator LED
+              NodeMCU (Wadah B) selama 48 jam nonstop dengan konteks cuaca BMKG.
+            </p>
 
-          <div className="mt-3 rounded-2xl border border-[#9DB2BF]/40 bg-[#DDE6ED]/35 p-4">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <span className="font-mono-tech text-[11px] font-semibold text-[#526D82]">
-                [DATA SIMULASI] {current.bmkg}
-              </span>
-              <div className="flex gap-1.5" role="group" aria-label="Pilih skenario hero">
-                <button
-                  type="button"
-                  onClick={() => setScenarioKey('aman')}
-                  aria-pressed={scenarioKey === 'aman'}
-                  className={`min-h-[36px] rounded-full px-3.5 text-xs font-bold transition-colors ${
-                    scenarioKey === 'aman'
-                      ? 'bg-[#27374D] text-white'
-                      : 'border border-[#9DB2BF] bg-white text-[#27374D] hover:bg-[#DDE6ED]'
-                  }`}
-                >
-                  Stabil
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setScenarioKey('kritis')}
-                  aria-pressed={scenarioKey === 'kritis'}
-                  className={`min-h-[36px] rounded-full px-3.5 text-xs font-bold transition-colors ${
-                    scenarioKey === 'kritis'
-                      ? 'bg-[#C05621] text-white'
-                      : 'border border-[#9DB2BF] bg-white text-[#27374D] hover:bg-[#DDE6ED]'
-                  }`}
-                >
-                  Lembap Kritis
-                </button>
-              </div>
-            </div>
-
-            <div className="mt-3 grid grid-cols-1 gap-3 sm:grid-cols-2">
-              <div className="rounded-2xl border border-[#9DB2BF]/40 bg-white p-3">
-                <p className="text-xs font-bold text-[#526D82]">Wadah A (Kontrol)</p>
-                <div className="mt-1 flex items-baseline justify-between">
-                  <span className="font-mono-tech text-lg font-bold text-[#27374D]">
-                    {current.wadahA.rh}
-                  </span>
-                  <span className="font-mono-tech text-xs text-[#526D82]">
-                    {current.wadahA.suhu}
-                  </span>
-                </div>
-                <p className="mt-1 text-xs font-medium text-[#526D82]">{current.wadahA.status}</p>
-              </div>
-
-              <div
-                className={`rounded-2xl border p-3 ${
-                  current.ledNyala
-                    ? 'border-[#C05621]/40 bg-[#FFF5F0]'
-                    : 'border-emerald-600/30 bg-emerald-50/70'
-                }`}
+            <div className="mt-6 flex flex-wrap items-center gap-3">
+              <a
+                href="#simulasi"
+                className="inline-flex min-h-[46px] items-center justify-center rounded-full bg-[#526D82] px-7 py-2.5 text-sm font-bold text-white shadow-md transition-all hover:bg-[#27374D]"
               >
-                <p className="text-xs font-bold text-[#526D82]">Wadah B (AIoT LED)</p>
-                <div className="mt-1 flex items-baseline justify-between">
-                  <span className="font-mono-tech text-lg font-bold text-[#27374D]">
-                    {current.wadahB.rh}
-                  </span>
-                  <span className="font-mono-tech text-xs text-[#526D82]">
-                    {current.wadahB.suhu}
-                  </span>
-                </div>
-                <p
-                  className={`mt-1 text-xs font-bold ${
-                    current.ledNyala ? 'text-[#C05621]' : 'text-emerald-700'
-                  }`}
-                >
-                  {current.wadahB.status}
-                </p>
-              </div>
+                Uji Simulasi Kontrol
+              </a>
+              <a
+                href="#tiga-pilar"
+                className="inline-flex min-h-[46px] items-center justify-center rounded-full border border-[#9DB2BF] bg-white/95 px-6 py-2.5 text-sm font-bold text-[#27374D] shadow-xs transition-all hover:bg-white"
+              >
+                Pelajari Sistem
+              </a>
             </div>
           </div>
+
+          {/* Kolom Kanan: Kartu ringkas 3 pilar di pojok kanan atas */}
+          <aside
+            aria-label="Komponen utama sistem LumbungSense"
+            className="min-w-0 rounded-3xl border border-[#9DB2BF]/50 bg-white/92 p-4 shadow-md backdrop-blur-sm lg:col-span-4 lg:col-start-9"
+          >
+            <ul className="divide-y divide-[#9DB2BF]/30">
+              {HERO_PILLARS.map((pillar) => {
+                const isSelected = activePillar === pillar.id;
+                return (
+                  <li key={pillar.id} className="py-2 first:pt-0.5 last:pb-0.5">
+                    <a
+                      href={pillar.href}
+                      onMouseEnter={() => setActivePillar(pillar.id)}
+                      onFocus={() => setActivePillar(pillar.id)}
+                      className="group flex min-h-[44px] items-start gap-3 rounded-2xl p-1.5 transition-colors hover:bg-[#DDE6ED]/50"
+                    >
+                      <span
+                        aria-hidden="true"
+                        className={`mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-xl border text-[11px] font-extrabold transition-colors ${
+                          isSelected
+                            ? 'border-[#526D82] bg-[#526D82] text-white'
+                            : 'border-[#9DB2BF]/60 bg-[#DDE6ED] text-[#27374D]'
+                        }`}
+                      >
+                        {pillar.id === 'dht22' ? 'A/B' : pillar.id === 'bmkg' ? '3J' : 'LED'}
+                      </span>
+                      <div className="min-w-0">
+                        <p className="text-sm font-bold text-[#27374D] group-hover:text-[#526D82]">
+                          {pillar.title}
+                        </p>
+                        <p className="mt-0.5 text-xs leading-snug text-[#526D82]">{pillar.desc}</p>
+                      </div>
+                    </a>
+                  </li>
+                );
+              })}
+            </ul>
+          </aside>
+        </div>
+
+        {/* Bar Bawah di atas lanskap gelap */}
+        <div className="mt-20 flex flex-col justify-between gap-6 border-t border-white/25 pt-5 text-white sm:flex-row sm:items-end lg:mt-28">
+          <dl className="grid grid-cols-1 gap-5 sm:grid-cols-3 sm:gap-8">
+            {HERO_SPECS.map((spec) => (
+              <div key={spec.value}>
+                <dt className="text-2xl font-black tracking-tight text-white sm:text-3xl">
+                  {spec.value}
+                </dt>
+                <dd className="mt-1 text-xs font-medium text-[#DDE6ED]">{spec.label}</dd>
+              </div>
+            ))}
+          </dl>
+          <p className="font-mono-tech text-xs font-semibold tracking-wider text-[#DDE6ED] uppercase">
+            INOVASTRA-KU / EKSPERIMEN 48 JAM
+          </p>
         </div>
       </div>
     </section>
