@@ -38,7 +38,7 @@ function NavIcon({ id }) {
   }
 }
 
-export default function Navbar({ user, onOpenAuth, onOpenDashboard }) {
+export default function Navbar({ onOpenLogin }) {
   const [activeSection, setActiveSection] = useState('beranda');
 
   useEffect(() => {
@@ -112,10 +112,10 @@ export default function Navbar({ user, onOpenAuth, onOpenDashboard }) {
 
           <button
             type="button"
-            onClick={user ? onOpenDashboard : onOpenAuth}
+            onClick={onOpenLogin}
             className="inline-flex min-h-[40px] items-center justify-center rounded-full bg-[#161815] px-5 py-2 text-xs font-bold text-white shadow-xs transition-colors hover:bg-[#C58315]"
           >
-            {user ? 'Dashboard' : 'Masuk'}
+            Masuk
           </button>
         </div>
       </header>

@@ -4,7 +4,6 @@ export default function HeroSection() {
       id="beranda"
       className="relative min-h-[76vh] w-full scroll-mt-16 overflow-hidden bg-[#F5F2EB]"
     >
-      {/* Foto lumbung full-bleed */}
       <div
         aria-hidden="true"
         className="absolute inset-0 bg-cover bg-no-repeat"
@@ -14,7 +13,6 @@ export default function HeroSection() {
         }}
       />
 
-      {/* Gradasi menyatu mulus ke atas (#FBF9F5) dan bawah (#F5F2EB) tanpa garis potong */}
       <div
         aria-hidden="true"
         className="absolute inset-0"
@@ -24,7 +22,6 @@ export default function HeroSection() {
         }}
       />
 
-      {/* Scrim kiri halus hanya di belakang teks kiri */}
       <div
         aria-hidden="true"
         className="absolute inset-y-0 left-0 w-full lg:w-[46%]"
@@ -34,25 +31,20 @@ export default function HeroSection() {
         }}
       />
 
-      <div className="relative z-10 mx-auto max-w-7xl px-4 pt-10 pb-32 sm:px-6 md:pt-12 md:pb-44 lg:px-8">
-        <p className="text-[11px] font-bold tracking-[0.22em] text-[#555852] uppercase">
-          Sistem AIoT Penyimpanan Komoditas
-        </p>
-
-        {/* Wordmark penuh di atas atap lumbung */}
-        <div className="mt-1.5 w-full overflow-hidden select-none">
+      <div className="relative z-10 mx-auto max-w-7xl px-4 pt-12 pb-28 sm:px-6 md:pt-14 md:pb-36 lg:px-8">
+        <div className="w-full overflow-hidden select-none">
           <span className="block w-full text-[clamp(2rem,7.2vw,6.2rem)] font-black leading-[0.95] tracking-[-0.04em] text-[#161815] uppercase">
             LumbungSense
           </span>
         </div>
 
-        <div className="mt-8 max-w-lg lg:mt-10">
+        <div className="mt-7 max-w-lg lg:mt-9">
           <h1 className="text-[clamp(1.75rem,3.2vw,2.65rem)] font-black leading-[1.15] tracking-tight text-[#161815]">
             Pantau Mikro-Iklim Lumbung Secara Cerdas!
           </h1>
           <p className="mt-4 text-sm leading-relaxed font-medium text-[#343631] sm:text-base">
             Bandingkan wadah kontrol berjadwal tetap (Wadah A) dan wadah perlakuan indikator LED
-            NodeMCU (Wadah B) selama 48 jam nonstop dengan konteks cuaca BMKG.
+            berbasis sensor serta prakiraan cuaca BMKG selama 48 jam.
           </p>
 
           <div className="mt-7 flex flex-wrap items-center gap-3">
