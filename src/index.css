@@ -33,6 +33,12 @@
     line-height: 1.15;
   }
 
+  .font-wordmark {
+    font-family: 'Syne', sans-serif;
+    letter-spacing: -0.03em;
+    line-height: 0.92;
+  }
+
   .font-mono-tech {
     font-family: 'IBM Plex Mono', ui-monospace, SFMono-Regular, monospace;
     font-variant-numeric: tabular-nums;
