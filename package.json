@@ -6,9 +6,7 @@
   "scripts": {
     "dev": "vite",
     "build": "vite build",
-    "preview": "vite preview",
-    "auto-commit": "node scripts/auto-commit.mjs",
-    "auto-commit:push": "node scripts/auto-commit.mjs --push"
+    "preview": "vite preview"
   },
   "dependencies": {
     "react": "^19.0.0",
