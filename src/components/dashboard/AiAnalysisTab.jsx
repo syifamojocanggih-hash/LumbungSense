@@ -1,14 +1,34 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
+import { apiClient } from '../../utils/apiClient';
 import { computeModelReplay } from '../../utils/telemetryParser';
 
 export default function AiAnalysisTab({ rows, rhAmbang, deltaMin, outdoorRh }) {
   const [simAmbang, setSimAmbang] = useState(rhAmbang);
   const [simDelta, setSimDelta] = useState(deltaMin);
+  const [backendEval, setBackendEval] = useState(null);
+  const [evalError, setEvalError] = useState('');
 
-  const replay = computeModelReplay(rows);
+  useEffect(() => {
+    let cancelled = false;
+    apiClient
+      .evaluateAi()
+      .then((res) => {
+        if (!cancelled && res?.evaluation) {
+          setBackendEval(res.evaluation);
+          setEvalError('');
+        }
+      })
+      .catch((err) => {
+        if (!cancelled) setEvalError(err.message);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [rows.length]);
+
+  const replay = backendEval || computeModelReplay(rows);
   const refOutdoor = outdoorRh ?? 65;
 
-  // Uji sensitivitas (What-If) pada dataset aktif
   const triggerCount = rows.filter(
     (r) => r.rhB > simAmbang && r.rhB - refOutdoor >= simDelta
   ).length;
@@ -24,8 +44,7 @@ export default function AiAnalysisTab({ rows, rhAmbang, deltaMin, outdoorRh }) {
           Data Belum Cukup untuk Evaluasi Model
         </h1>
         <p className="mt-1 text-sm text-[#555852]">
-          Diperlukan minimal 4 baris pembacaan sensor untuk menghitung proyeksi 60 menit dan galat
-          MAE/RMSE model.
+          {evalError || 'Diperlukan minimal 4 baris pembacaan sensor untuk evaluasi MAE/RMSE.'}
         </p>
       </section>
     );
@@ -46,9 +65,13 @@ export default function AiAnalysisTab({ rows, rhAmbang, deltaMin, outdoorRh }) {
     .map((p, i) => `${(30 + i * stepX).toFixed(1)},${getY(p.prediksi).toFixed(1)}`)
     .join(' ');
 
+  const formatPointLabel = (raw) => {
+    const m = String(raw).match(/(\d{2}:\d{2})/);
+    return m ? m[1] : String(raw).slice(0, 6);
+  };
+
   return (
     <section aria-label="Prediksi dan evaluasi model AI" className="space-y-6">
-      {/* Banner Pemisah Tegas: Analisis / Replay bukan Real-Time Sensor */}
       <div className="flex flex-col justify-between gap-4 rounded-3xl border border-[#C58315]/40 bg-[#FFF9EE] p-5 shadow-xs sm:flex-row sm:items-center sm:p-6">
         <div>
           <span className="inline-block rounded-full bg-[#C58315] px-3 py-0.5 text-[11px] font-extrabold text-white">
@@ -58,8 +81,10 @@ export default function AiAnalysisTab({ rows, rhAmbang, deltaMin, outdoorRh }) {
             Prediksi &amp; Evaluasi Model AI (Wadah B)
           </h1>
           <p className="mt-1 text-xs leading-relaxed text-[#555852] sm:text-sm">
-            Dihitung langsung dari {replay.sampleEvaluated} titik data uji Wadah B yang dimuat.
-            Bagian ini terpisah dari pembacaan sensor langsung.
+            Dilatih pada {replay.sampleEvaluated} titik data uji Wadah B via endpoint backend
+            {backendEval?.olsParams
+              ? ` (OLS slope ${backendEval.olsParams.slope}, intercept ${backendEval.olsParams.intercept}).`
+              : '.'}
           </p>
         </div>
 
@@ -74,7 +99,6 @@ export default function AiAnalysisTab({ rows, rhAmbang, deltaMin, outdoorRh }) {
         </div>
       </div>
 
-      {/* Proyeksi 60 Menit ke Depan & Grafik Replay Aktual vs Prediksi */}
       <div className="grid gap-6 lg:grid-cols-12">
         <article className="rounded-3xl border border-[#E5E0D5] bg-white p-6 shadow-xs lg:col-span-6">
           <div className="flex items-center justify-between">
@@ -86,7 +110,7 @@ export default function AiAnalysisTab({ rows, rhAmbang, deltaMin, outdoorRh }) {
             </span>
           </div>
           <p className="mt-1 text-xs text-[#555852]">
-            Membandingkan kurva RH aktual Wadah B dengan keluaran prediksi tren linear.
+            Membandingkan kurva RH aktual Wadah B dengan keluaran model Regresi Linear (OLS).
           </p>
 
           <div className="mt-4 rounded-2xl border border-[#E5E0D5] bg-[#F5F2EB] p-4">
@@ -96,13 +120,13 @@ export default function AiAnalysisTab({ rows, rhAmbang, deltaMin, outdoorRh }) {
               <polyline fill="none" stroke="#C58315" strokeWidth="2.4" strokeDasharray="5 4" points={predCoords} />
               {replay.replayPoints.map((pt, idx) => (
                 <text
-                  key={pt.waktu}
+                  key={`${pt.waktu}-${idx}`}
                   x={30 + idx * stepX}
                   y="134"
                   textAnchor="middle"
                   className="fill-[#555852] text-[9px] font-semibold"
                 >
-                  {pt.waktu}
+                  {formatPointLabel(pt.waktu)}
                 </text>
               ))}
             </svg>
@@ -111,13 +135,12 @@ export default function AiAnalysisTab({ rows, rhAmbang, deltaMin, outdoorRh }) {
                 <span className="h-2 w-4 rounded-full bg-[#161815]" /> Aktual
               </span>
               <span className="inline-flex items-center gap-1.5 text-[#C58315]">
-                <span className="h-0.5 w-4 border-t-2 border-dashed border-[#C58315]" /> Prediksi
+                <span className="h-0.5 w-4 border-t-2 border-dashed border-[#C58315]" /> Prediksi OLS
               </span>
             </div>
           </div>
         </article>
 
-        {/* Tabel MAE & RMSE Dinamis + Proyeksi 60 Menit */}
         <article className="flex flex-col justify-between rounded-3xl border border-[#E5E0D5] bg-white p-6 shadow-xs lg:col-span-6">
           <div>
             <div className="flex items-center justify-between">
@@ -165,7 +188,6 @@ export default function AiAnalysisTab({ rows, rhAmbang, deltaMin, outdoorRh }) {
         </article>
       </div>
 
-      {/* Uji Sensitivitas Ambang (What-If) */}
       <article className="rounded-3xl border border-[#E5E0D5] bg-white p-6 shadow-xs">
         <div className="flex flex-col justify-between gap-2 sm:flex-row sm:items-center">
           <div>

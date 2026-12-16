@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import Navbar from './components/Navbar';
 import HeroSection from './components/HeroSection';
 import BackgroundPage from './components/BackgroundPage';
@@ -8,9 +8,12 @@ import ResultsPage from './components/ResultsPage';
 import AuthModal from './components/AuthModal';
 import DashboardView from './components/DashboardView';
 import { NAV_PAGES } from './data/lumbungData';
+import { apiClient, getAuthToken, setAuthToken } from './utils/apiClient';
 
 function getStoredUser() {
   try {
+    const token = getAuthToken();
+    if (!token) return null;
     const raw = localStorage.getItem('lumbungsense_user');
     return raw ? JSON.parse(raw) : null;
   } catch {
@@ -22,6 +25,24 @@ export default function App() {
   const [user, setUser] = useState(getStoredUser);
   const [authModal, setAuthModal] = useState({ open: false, mode: 'login' });
 
+  useEffect(() => {
+    const token = getAuthToken();
+    if (!token) return;
+    apiClient
+      .me()
+      .then((res) => {
+        if (res?.user) {
+          setUser(res.user);
+          localStorage.setItem('lumbungsense_user', JSON.stringify(res.user));
+        }
+      })
+      .catch(() => {
+        setAuthToken('');
+        localStorage.removeItem('lumbungsense_user');
+        setUser(null);
+      });
+  }, []);
+
   const handleAuthSuccess = (loggedUser) => {
     setUser(loggedUser);
     setAuthModal({ open: false, mode: 'login' });
@@ -29,23 +50,22 @@ export default function App() {
     window.scrollTo({ top: 0 });
   };
 
-  const handleLogout = () => {
+  const handleLogout = async () => {
+    await apiClient.logout();
+    setAuthToken('');
     localStorage.removeItem('lumbungsense_user');
     setUser(null);
     window.history.replaceState(null, '', '/');
     window.scrollTo({ top: 0 });
   };
 
-  // Batas tegas: bila sudah login, pengguna masuk penuh ke Dashboard sampai menekan Keluar
   if (user) {
     return <DashboardView user={user} onLogout={handleLogout} />;
   }
 
   return (
     <div className="flex min-h-screen flex-col bg-[#F5F2EB] font-sans text-[#161815] antialiased">
-      <Navbar
-        onOpenLogin={() => setAuthModal({ open: true, mode: 'login' })}
-      />
+      <Navbar onOpenLogin={() => setAuthModal({ open: true, mode: 'login' })} />
 
       <HeroSection />
 

@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import TelemetryChart from './dashboard/TelemetryChart';
 import AiAnalysisTab from './dashboard/AiAnalysisTab';
 import DataHealthTab from './dashboard/DataHealthTab';
+import { apiClient } from '../utils/apiClient';
 import {
   SAMPLE_CSV,
   computeMetrics,
@@ -55,16 +56,30 @@ function SidebarIcon({ id }) {
   }
 }
 
-function getStoredJson(key, fallback) {
-  try {
-    const raw = localStorage.getItem(key);
-    return raw ? JSON.parse(raw) : fallback;
-  } catch {
-    return fallback;
-  }
+function mapRawLogsToRows(rawLogs) {
+  return rawLogs.map((r, i) => {
+    const ts = r.timestamp || `Baris ${i + 1}`;
+    const d = new Date(ts);
+    const waktu = !Number.isNaN(d.getTime())
+      ? d.toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' })
+      : String(ts).slice(0, 10);
+
+    return {
+      id: r.id || i + 1,
+      rawTimestamp: ts,
+      waktu,
+      suhuA: Number(r.suhu_A),
+      rhA: Number(r.rh_A),
+      suhuB: Number(r.suhu_B),
+      rhB: Number(r.rh_B),
+      ledOn: Number(r.status_LED) === 1,
+      rssi: r.RSSI !== null && r.RSSI !== undefined ? Number(r.RSSI) : null,
+      uptimeSec: r.uptime !== null && r.uptime !== undefined ? Number(r.uptime) : null,
+    };
+  });
 }
 
-function createInitialDataset() {
+function createFallbackDataset() {
   const parsed = parseTelemetryCsv(SAMPLE_CSV);
   return {
     rows: parsed.rows,
@@ -75,13 +90,12 @@ function createInitialDataset() {
 }
 
 export default function DashboardView({ user, onLogout }) {
-  const savedCfg = getStoredJson('lumbungsense_config', null);
   const [activeTab, setActiveTab] = useState('live');
   const [profileOpen, setProfileOpen] = useState(false);
   const profileRef = useRef(null);
   const fileInputRef = useRef(null);
 
-  const [dataset, setDataset] = useState(createInitialDataset);
+  const [dataset, setDataset] = useState(createFallbackDataset);
   const [dataError, setDataError] = useState('');
   const [isLoadingData, setIsLoadingData] = useState(false);
 
@@ -99,25 +113,53 @@ export default function DashboardView({ user, onLogout }) {
     error: '',
   }));
 
-  const [rhAmbang, setRhAmbang] = useState(savedCfg?.rhAmbang ?? 70);
-  const [deltaMin, setDeltaMin] = useState(savedCfg?.deltaMin ?? 4);
-  const [adm4, setAdm4] = useState(savedCfg?.adm4 ?? '');
-  const [webhookUrl, setWebhookUrl] = useState(savedCfg?.webhookUrl ?? '');
+  const [rhAmbang, setRhAmbang] = useState(70);
+  const [deltaMin, setDeltaMin] = useState(4);
+  const [adm4, setAdm4] = useState('32.73.01.1001');
+  const [webhookUrl, setWebhookUrl] = useState('');
   const [savedNotice, setSavedNotice] = useState('');
 
-  const [actionLogs, setActionLogs] = useState(() => getStoredJson('lumbungsense_actions', []));
-  const [incidents, setIncidents] = useState(() => getStoredJson('lumbungsense_incidents', []));
+  const [actionLogs, setActionLogs] = useState([]);
+  const [incidents, setIncidents] = useState([]);
   const [nodeInput, setNodeInput] = useState('Wadah B');
   const [aksiInput, setAksiInput] = useState('BUKA');
   const [catatanInput, setCatatanInput] = useState('');
 
-  useEffect(() => {
-    localStorage.setItem('lumbungsense_actions', JSON.stringify(actionLogs));
-  }, [actionLogs]);
+  const loadDashboardFromBackend = async () => {
+    setIsLoadingData(true);
+    try {
+      const data = await apiClient.getDashboard();
+      if (data.config) {
+        setRhAmbang(data.config.rhAmbang ?? 70);
+        setDeltaMin(data.config.deltaMin ?? 4);
+        setAdm4(data.config.adm4 ?? '');
+        setWebhookUrl(data.config.appsScriptUrl ?? '');
+      }
+      if (Array.isArray(data.logs) && data.logs.length > 0) {
+        const mapped = mapRawLogsToRows(data.logs);
+        setDataset({
+          rows: mapped,
+          totalRows: mapped.length,
+          sourceLabel: data.isSampleDataset ? 'Backend (Data Uji)' : 'Backend (Live)',
+          isSample: Boolean(data.isSampleDataset),
+        });
+      }
+      if (Array.isArray(data.actions)) setActionLogs(data.actions);
+      if (Array.isArray(data.incidents)) setIncidents(data.incidents);
+      if (data.bmkg) {
+        setBmkgState({ status: 'ready', data: data.bmkg, error: '' });
+      }
+      setDataError('');
+    } catch (err) {
+      setDataError(err.message);
+    } finally {
+      setIsLoadingData(false);
+    }
+  };
 
   useEffect(() => {
-    localStorage.setItem('lumbungsense_incidents', JSON.stringify(incidents));
-  }, [incidents]);
+    loadDashboardFromBackend();
+  }, []);
 
   useEffect(() => {
     const onDocClick = (e) => {
@@ -149,35 +191,13 @@ export default function DashboardView({ user, onLogout }) {
 
     setBmkgState((prev) => ({ ...prev, status: 'loading', error: '' }));
     try {
-      const res = await fetch(
-        `https://api.bmkg.go.id/publik/prakiraan-cuaca?adm4=${encodeURIComponent(code)}`
-      );
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      const json = await res.json();
-      const firstEntry = json?.data?.[0]?.cuaca?.flat()?.[0];
-      if (!firstEntry) throw new Error('Format prakiraan BMKG tidak ditemukan.');
-
-      const desc = String(firstEntry.weather_desc || 'Tidak diketahui');
-      const hujan = desc.toLowerCase().includes('hujan');
-
-      setBmkgState({
-        status: 'ready',
-        data: {
-          rhLuar: Number(firstEntry.hu),
-          suhuLuar: Number(firstEntry.t),
-          kondisi: desc,
-          hujan,
-          waktuSlot: firstEntry.local_datetime || 'Slot terdekat',
-          fetchedAt: Date.now(),
-          isSample: false,
-        },
-        error: '',
-      });
+      const res = await apiClient.fetchBmkg(code);
+      setBmkgState({ status: 'ready', data: res.bmkg, error: '' });
     } catch (err) {
       setBmkgState((prev) => ({
         ...prev,
         status: 'error',
-        error: `Gagal mengambil data BMKG (${err.message}).`,
+        error: err.message,
       }));
     }
   };
@@ -190,6 +210,7 @@ export default function DashboardView({ user, onLogout }) {
     try {
       const text = await file.text();
       const parsed = parseTelemetryCsv(text);
+      await apiClient.importLogs(parsed.rows);
       setDataset({
         rows: parsed.rows,
         totalRows: parsed.totalRows,
@@ -214,62 +235,38 @@ export default function DashboardView({ user, onLogout }) {
     setDataError('');
     setIsLoadingData(true);
     try {
-      const res = await fetch(url);
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      const json = await res.json();
-      const rawList = Array.isArray(json) ? json : json?.rows || json?.data;
-      if (!Array.isArray(rawList) || rawList.length === 0) {
-        throw new Error('Endpoint tidak mengembalikan array data sensor.');
-      }
-
-      const mappedRows = rawList
-        .map((r, i) => ({
-          id: i + 1,
-          rawTimestamp: r.timestamp || `Baris ${i + 1}`,
-          waktu: String(r.timestamp || `Baris ${i + 1}`).slice(11, 16) || `#${i + 1}`,
-          suhuA: Number(r.suhu_A),
-          rhA: Number(r.rh_A),
-          suhuB: Number(r.suhu_B),
-          rhB: Number(r.rh_B),
-          ledOn: r.status_LED === 1 || r.status_LED === '1' || r.status_LED === true,
-          rssi: r.RSSI !== undefined ? Number(r.RSSI) : null,
-          uptimeSec: r.uptime !== undefined ? Number(r.uptime) : null,
-        }))
-        .filter((r) => Number.isFinite(r.rhA) && Number.isFinite(r.rhB));
-
-      if (mappedRows.length === 0) {
-        throw new Error('Tidak ada data numerik valid dari endpoint.');
-      }
-
-      setDataset({
-        rows: mappedRows,
-        totalRows: rawList.length,
-        sourceLabel: 'Google Apps Script (Live)',
-        isSample: false,
-      });
+      await apiClient.syncAppsScript(url);
+      await loadDashboardFromBackend();
       setActiveTab('live');
     } catch (err) {
-      setDataError(`Gagal membaca endpoint: ${err.message}`);
+      setDataError(err.message);
     } finally {
       setIsLoadingData(false);
     }
   };
 
-  const handleAddAction = (e) => {
+  const handleAddAction = async (e) => {
     e.preventDefault();
-    const now = new Date().toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' });
-    setActionLogs((prev) => [
-      {
-        id: Date.now(),
-        waktu: `${now} WIB`,
+    try {
+      const res = await apiClient.addAction({
         node: nodeInput,
         aksi: aksiInput,
-        pencatat: user.name,
         catatan: catatanInput.trim() || 'Dicatat petugas jaga',
-      },
-      ...prev,
-    ]);
-    setCatatanInput('');
+      });
+      setActionLogs((prev) => [res.entry, ...prev]);
+      setCatatanInput('');
+    } catch (err) {
+      setDataError(err.message);
+    }
+  };
+
+  const handleAddIncident = async (item) => {
+    try {
+      const res = await apiClient.addIncident(item.keterangan);
+      setIncidents((prev) => [res.entry, ...prev]);
+    } catch (err) {
+      setDataError(err.message);
+    }
   };
 
   const handleExportActionsCsv = () => {
@@ -289,14 +286,20 @@ export default function DashboardView({ user, onLogout }) {
     URL.revokeObjectURL(url);
   };
 
-  const handleSaveSettings = (e) => {
+  const handleSaveSettings = async (e) => {
     e.preventDefault();
-    localStorage.setItem(
-      'lumbungsense_config',
-      JSON.stringify({ rhAmbang, deltaMin, adm4, webhookUrl })
-    );
-    setSavedNotice('Pengaturan disimpan.');
-    setTimeout(() => setSavedNotice(''), 2500);
+    try {
+      await apiClient.saveConfig({
+        rhAmbang,
+        deltaMin,
+        adm4,
+        appsScriptUrl: webhookUrl,
+      });
+      setSavedNotice('Konfigurasi disimpan ke backend.');
+      setTimeout(() => setSavedNotice(''), 2500);
+    } catch (err) {
+      setDataError(err.message);
+    }
   };
 
   const rows = dataset.rows;
@@ -463,7 +466,6 @@ export default function DashboardView({ user, onLogout }) {
             </div>
           )}
 
-          {/* 1. PEMANTAUAN LIVE */}
           {activeTab === 'live' && latest && metrics && (
             <>
               <section aria-label="Panel status saat ini" className="space-y-4">
@@ -667,7 +669,6 @@ export default function DashboardView({ user, onLogout }) {
             </>
           )}
 
-          {/* 2. PREDIKSI & AI */}
           {activeTab === 'ai' && (
             <AiAnalysisTab
               rows={rows}
@@ -677,7 +678,6 @@ export default function DashboardView({ user, onLogout }) {
             />
           )}
 
-          {/* 3. DATA & BMKG (T4) */}
           {activeTab === 'data' && latest && metrics && (
             <DataHealthTab
               rows={rows}
@@ -687,11 +687,10 @@ export default function DashboardView({ user, onLogout }) {
               adm4={adm4}
               onFetchBmkg={() => fetchBmkgForecast()}
               incidents={incidents}
-              onAddIncident={(item) => setIncidents((prev) => [item, ...prev])}
+              onAddIncident={handleAddIncident}
             />
           )}
 
-          {/* 4. LOG AKSI */}
           {activeTab === 'aksi' && (
             <section className="space-y-6">
               <form
@@ -780,7 +779,6 @@ export default function DashboardView({ user, onLogout }) {
             </section>
           )}
 
-          {/* 5. PENGATURAN */}
           {activeTab === 'pengaturan' && (
             <form
               onSubmit={handleSaveSettings}
@@ -887,7 +885,6 @@ export default function DashboardView({ user, onLogout }) {
           )}
         </main>
 
-        {/* FOOTER WAJIB */}
         <footer className="mt-auto border-t border-[#E5E0D5] bg-white px-4 py-4 pb-20 text-xs text-[#555852] sm:px-6 md:pb-4 lg:px-7">
           <div className="mx-auto flex max-w-7xl flex-col justify-between gap-2 sm:flex-row sm:items-center">
             <p className="font-semibold text-[#161815]">Sumber data prakiraan: BMKG</p>
