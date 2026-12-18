@@ -331,10 +331,32 @@ function evaluateDecision(db, { recordTransition = false } = {}) {
   const { rhAmbang, deltaMin } = db.config;
   const bmkg = db.bmkg;
 
+  const manualB = db.manualOverride?.B || null;
+  if (manualB?.status) {
+    const status = manualB.status === 'BUKA' ? 'BUKA' : 'TUTUP';
+    return {
+      wadah: 'B',
+      status,
+      ledOn: status === 'BUKA',
+      servoOpen: status === 'BUKA',
+      command: status === 'BUKA' ? 'OPEN' : 'CLOSE',
+      alasan: manualB.alasan || 'Override manual perangkat aktif.',
+      rhB: latest ? Number(latest.rh_B) : null,
+      rhAmbang,
+      deltaMin,
+      sampleIntervalSec: Number(db.config.sampleIntervalSec || 30),
+      manualOverride: true,
+      evaluatedAt: new Date().toISOString(),
+    };
+  }
+
   if (!latest) {
     return {
+      wadah: 'B',
       status: 'TUTUP',
       ledOn: false,
+      servoOpen: false,
+      command: 'CLOSE',
       alasan: 'Belum ada data pembacaan sensor.',
       evaluatedAt: new Date().toISOString(),
     };
@@ -382,7 +404,10 @@ function evaluateDecision(db, { recordTransition = false } = {}) {
     rhB,
     rhAmbang,
     deltaMin,
-    sampleIntervalSec: Number(db.config.sampleIntervalSec || 60),
+    wadah: 'B',
+    servoOpen: status === 'BUKA',
+    command: status === 'BUKA' ? 'OPEN' : 'CLOSE',
+    sampleIntervalSec: Number(db.config.sampleIntervalSec || 30),
     evaluatedAt: new Date().toISOString(),
   };
 }
@@ -494,6 +519,15 @@ async function ingestSensorReading(db, raw) {
 
   if (!Number.isFinite(suhu_A) || !Number.isFinite(rh_A)) {
     throw new Error('Parameter suhu_A dan rh_A harus berupa angka.');
+  }
+
+  const readings = [suhu_A, rh_A, suhu_B, rh_B];
+  if (
+    readings.some((value) => !Number.isFinite(value)) ||
+    suhu_A < -40 || suhu_A > 80 || suhu_B < -40 || suhu_B > 80 ||
+    rh_A < 0 || rh_A > 100 || rh_B < 0 || rh_B > 100
+  ) {
+    throw new Error('Nilai DHT22 di luar rentang fisik yang diizinkan.');
   }
 
   if (db.isSampleDataset) {
@@ -986,6 +1020,82 @@ const server = http.createServer(async (req, res) => {
       return sendJson(res, 201, { ok: true, entry, sheetSynced });
     }
 
+    // PERINTAH DARURAT SERVO (publish retained MQTT command ke ESP8266)
+    if (req.method === 'POST' && pathname === '/api/device/command') {
+      const body = await readBody(req);
+      const command = String(body.command || '').trim().toUpperCase();
+      const wadah = String(body.wadah || 'B').trim().toUpperCase();
+      if (!['OPEN', 'CLOSE'].includes(command)) {
+        return sendJson(res, 400, { error: 'Perintah perangkat harus OPEN atau CLOSE.' });
+      }
+      if (!['A', 'B'].includes(wadah)) {
+        return sendJson(res, 400, { error: 'Wadah perangkat harus A atau B.' });
+      }
+
+      const status = command === 'OPEN' ? 'BUKA' : 'TUTUP';
+      const latest = db.logs[db.logs.length - 1] || {};
+      const decision = {
+        wadah,
+        status,
+        ledOn: command === 'OPEN',
+        servoOpen: command === 'OPEN',
+        command,
+        alasan: command === 'OPEN'
+          ? `Perintah BUKA DARURAT Lumbung ${wadah} dari ${user.name}.`
+          : `Perintah TUTUP Lumbung ${wadah} dari ${user.name}.`,
+        rhB: Number.isFinite(Number(latest.rh_B)) ? Number(latest.rh_B) : null,
+        rhAmbang: db.config.rhAmbang,
+        deltaMin: db.config.deltaMin,
+        sampleIntervalSec: Number(db.config.sampleIntervalSec || 30),
+        manualOverride: command === 'OPEN',
+        evaluatedAt: new Date().toISOString(),
+      };
+
+      const published = mqttBridge.publishDecision(decision);
+      if (!published) {
+        return sendJson(res, 503, {
+          error: 'Perintah belum terkirim. MQTT broker belum terhubung atau mode MQTT belum aktif.',
+          mqttStatus: mqttBridge.getStatus(),
+        });
+      }
+
+      const entry = {
+        id: Date.now(),
+        waktu: new Date().toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' }) + ' WIB',
+        timestamp: new Date().toISOString(),
+        node: `Wadah ${wadah}`,
+        aksi: status,
+        sumber: 'Darurat Dashboard',
+        pencatat: user.name,
+        catatan: command === 'OPEN'
+          ? `Servo Wadah ${wadah} dibuka melalui tombol darurat.`
+          : `Servo Wadah ${wadah} ditutup kembali melalui dashboard.`,
+      };
+      db.actions.unshift(entry);
+      if (!db.manualOverride || typeof db.manualOverride !== 'object' || Array.isArray(db.manualOverride)) {
+        db.manualOverride = { A: null, B: null };
+      }
+      db.manualOverride[wadah] = command === 'OPEN'
+        ? { status: 'BUKA', alasan: `Override BUKA DARURAT Wadah ${wadah} oleh ${user.name}.` }
+        : null;
+      if (wadah === 'B') db.lastDecisionStatus = status;
+      await saveDb(db);
+      const sheetSynced = await pushActionToAppsScript(db.config, {
+        wadah: entry.node,
+        tindakan: entry.aksi,
+        petugas: entry.pencatat,
+        catatan: entry.catatan,
+      });
+      wsBroker.broadcastDecision(decision);
+      return sendJson(res, 200, {
+        ok: true,
+        decision,
+        entry,
+        sheetSynced,
+        mqttStatus: mqttBridge.getStatus(),
+      });
+    }
+
     // LOG GANGGUAN OPERASIONAL
     if (req.method === 'POST' && pathname === '/api/incidents') {
       const body = await readBody(req);
@@ -1046,7 +1156,7 @@ const server = http.createServer(async (req, res) => {
         ...db.config,
         rhAmbang: Number(body.rhAmbang ?? db.config.rhAmbang),
         deltaMin: Number(body.deltaMin ?? db.config.deltaMin),
-        sampleIntervalSec: Math.max(10, Math.min(600, Number(body.sampleIntervalSec ?? db.config.sampleIntervalSec ?? 60))),
+        sampleIntervalSec: Math.max(10, Math.min(600, Number(body.sampleIntervalSec ?? db.config.sampleIntervalSec ?? 30))),
         adm4: String(body.adm4 ?? db.config.adm4).trim(),
         connectionMode: nextMode,
         appsScriptUrl: String(body.appsScriptUrl ?? db.config.appsScriptUrl).trim(),

@@ -23,7 +23,7 @@ export const DEFAULT_DB = {
   config: {
     rhAmbang: 70,
     deltaMin: 4,
-    sampleIntervalSec: 60, // Sensor mengambil data setiap 1 menit (60 detik)
+    sampleIntervalSec: 30, // Sensor mengambil data setiap 30 detik
     adm4: '',
     locationLabel: '',
     bmkgEndpoint: '',
@@ -49,6 +49,7 @@ export const DEFAULT_DB = {
   ],
   isSampleDataset: true,
   lastDecisionStatus: null,
+  manualOverride: { A: null, B: null },
   actions: [],
   incidents: [],
   bmkg: null,
@@ -78,6 +79,10 @@ function normalizeDbShape(raw) {
     ...base,
     ...raw,
     config: { ...base.config, ...(raw?.config || {}) },
+    manualOverride: {
+      A: raw?.manualOverride?.A || null,
+      B: raw?.manualOverride?.B || null,
+    },
     logs: ensureUniqueIds(raw?.logs || base.logs),
     actions: ensureUniqueIds(raw?.actions || []),
     incidents: ensureUniqueIds(raw?.incidents || []),
@@ -105,6 +110,7 @@ function readLegacySqliteOrJson() {
           config: metaMap.config || {},
           isSampleDataset: metaMap.isSampleDataset ?? true,
           lastDecisionStatus: metaMap.lastDecisionStatus ?? null,
+          manualOverride: metaMap.manualOverride ?? null,
           logs: logs.map((l) => ({ ...l })),
           actions: actions.map((a) => ({ ...a })),
           incidents: incidents.map((i) => ({ ...i })),
@@ -249,6 +255,7 @@ async function readFromMysql(pool) {
     config: metaMap.config || {},
     isSampleDataset: metaMap.isSampleDataset ?? true,
     lastDecisionStatus: metaMap.lastDecisionStatus ?? null,
+    manualOverride: metaMap.manualOverride ?? null,
     logs: logRows,
     actions: actionRows,
     incidents: incidentRows,
@@ -301,6 +308,7 @@ async function flushToMysql(pool, db) {
       ['config', JSON.stringify({ ...DEFAULT_DB.config, ...(db.config || {}) })],
       ['isSampleDataset', JSON.stringify(Boolean(db.isSampleDataset))],
       ['lastDecisionStatus', JSON.stringify(db.lastDecisionStatus ?? null)],
+      ['manualOverride', JSON.stringify(db.manualOverride ?? { A: null, B: null })],
     ];
     for (const [k, v] of metaPairs) {
       await conn.query(
@@ -422,6 +430,7 @@ function flushToSqlite(db) {
     um.run('config', JSON.stringify(db.config));
     um.run('isSampleDataset', JSON.stringify(Boolean(db.isSampleDataset)));
     um.run('lastDecisionStatus', JSON.stringify(db.lastDecisionStatus ?? null));
+    um.run('manualOverride', JSON.stringify(db.manualOverride ?? { A: null, B: null }));
 
     sqliteConn.prepare('DELETE FROM logs').run();
     const il = sqliteConn.prepare('INSERT INTO logs VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)');

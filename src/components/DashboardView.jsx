@@ -192,7 +192,7 @@ export default function DashboardView({ user, onLogout, locationState, onDetectL
 
   const [rhAmbang, setRhAmbang] = useState(70);
   const [deltaMin, setDeltaMin] = useState(4);
-  const [sampleIntervalSec, setSampleIntervalSec] = useState(60);
+  const [sampleIntervalSec, setSampleIntervalSec] = useState(30);
   const [dbInfo, setDbInfo] = useState(null);
   const [adm4, setAdm4] = useState('');
   const [locationLabel, setLocationLabel] = useState('');
@@ -212,6 +212,7 @@ export default function DashboardView({ user, onLogout, locationState, onDetectL
   const [copiedUrl, setCopiedUrl] = useState(false);
   const [copiedWsUrl, setCopiedWsUrl] = useState(false);
   const [savedNotice, setSavedNotice] = useState('');
+  const [commandBusy, setCommandBusy] = useState(false);
 
   const [actionLogs, setActionLogs] = useState([]);
   const [incidents, setIncidents] = useState([]);
@@ -223,7 +224,7 @@ export default function DashboardView({ user, onLogout, locationState, onDetectL
     if (data.config) {
       setRhAmbang(data.config.rhAmbang ?? 70);
       setDeltaMin(data.config.deltaMin ?? 4);
-      setSampleIntervalSec(data.config.sampleIntervalSec ?? 60);
+      setSampleIntervalSec(data.config.sampleIntervalSec ?? 30);
       setAdm4(data.config.adm4 ?? '');
       setLocationLabel(data.config.locationLabel ?? data.bmkg?.locationLabel ?? '');
       setBmkgEndpoint(
@@ -434,6 +435,31 @@ export default function DashboardView({ user, onLogout, locationState, onDetectL
       setIncidents((prev) => [res.entry, ...prev]);
     } catch (err) {
       setDataError(err.message);
+    }
+  };
+
+  const handleEmergencyCommand = async (wadah, command) => {
+    if (command === 'OPEN') {
+      const confirmed = window.confirm(
+        `Buka servo Lumbung ${wadah} sekarang? Pastikan tindakan ini aman untuk kondisi gudang.`
+      );
+      if (!confirmed) return;
+    }
+
+    setDataError('');
+    setCommandBusy(true);
+    try {
+      const res = await apiClient.deviceCommand(wadah, command);
+      if (res.decision) setBackendDecision(res.decision);
+      if (res.entry) setActionLogs((prev) => [res.entry, ...prev]);
+      setSavedNotice(command === 'OPEN'
+        ? `Perintah BUKA DARURAT Lumbung ${wadah} terkirim ke ESP8266.`
+        : `Perintah TUTUP Lumbung ${wadah} terkirim ke ESP8266.`);
+      setTimeout(() => setSavedNotice(''), 3500);
+    } catch (err) {
+      setDataError(err.message);
+    } finally {
+      setCommandBusy(false);
     }
   };
 
@@ -831,6 +857,51 @@ export default function DashboardView({ user, onLogout, locationState, onDetectL
                     </div>
                   );
                 })()}
+
+                <section
+                  aria-label="Kontrol servo darurat"
+                  className="rounded-3xl border border-[#E8C98E] bg-[#FFF9EE] p-5 shadow-[0_1px_3px_rgba(22,24,21,0.03)] sm:p-6"
+                >
+                  <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
+                    <div>
+                      <h2 className="text-sm font-extrabold text-[#161815]">Kontrol servo darurat</h2>
+                      <p className="mt-1 text-xs text-[#555852]">
+                        Setiap tombol hanya mengendalikan servo lumbung yang dipilih. Buka darurat menjadi override sampai ditutup kembali.
+                      </p>
+                    </div>
+                    <span className="rounded-full bg-white px-3 py-1 text-[11px] font-bold text-[#9A630A]">
+                      MQTT: {mqttStatus?.state === 'connected' ? 'Terhubung' : 'Belum terhubung'}
+                    </span>
+                  </div>
+                  <div className="mt-4 grid gap-3 sm:grid-cols-2">
+                    {['A', 'B'].map((wadah) => (
+                      <div key={wadah} className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#E8C98E]/80 bg-white p-4">
+                        <div>
+                          <p className="text-xs font-bold text-[#161815]">Lumbung {wadah}</p>
+                          <p className="mt-1 text-[11px] text-[#8A867C]">Servo {wadah === 'A' ? 'D1 / GPIO5' : 'D6 / GPIO12'}</p>
+                        </div>
+                        <div className="flex flex-wrap gap-2">
+                          <button
+                            type="button"
+                            onClick={() => handleEmergencyCommand(wadah, 'OPEN')}
+                            disabled={commandBusy}
+                            className="min-h-[38px] cursor-pointer rounded-full border border-[#C05621] bg-[#FFF5F0] px-3.5 text-[11px] font-bold text-[#C05621] transition-colors hover:bg-[#FDE7DD] disabled:cursor-not-allowed disabled:opacity-60"
+                          >
+                            {commandBusy ? 'Mengirim...' : `BUKA ${wadah}`}
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleEmergencyCommand(wadah, 'CLOSE')}
+                            disabled={commandBusy}
+                            className="min-h-[38px] cursor-pointer rounded-full border border-[#D4CEC0] bg-white px-3.5 text-[11px] font-bold text-[#161815] transition-colors hover:border-[#161815] disabled:cursor-not-allowed disabled:opacity-60"
+                          >
+                            TUTUP {wadah}
+                          </button>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </section>
 
                 {/* 4 Kartu Metrik Utama (KPI Cards) */}
                 <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">

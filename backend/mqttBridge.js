@@ -133,8 +133,11 @@ export function createMqttBridge({ onTelemetry }) {
   function publishDecision(decision) {
     if (!client || !client.connected || !decision) return false;
     const payload = JSON.stringify({
+      wadah: decision.wadah || 'B',
       status: decision.status,
       ledOn: Boolean(decision.ledOn),
+      servoOpen: Boolean(decision.servoOpen),
+      command: decision.command || (decision.status === 'BUKA' ? 'OPEN' : 'CLOSE'),
       alasan: decision.alasan,
       rhB: decision.rhB,
       rhAmbang: decision.rhAmbang,
