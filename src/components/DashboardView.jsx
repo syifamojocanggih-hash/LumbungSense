@@ -79,6 +79,65 @@ function mapRawLogsToRows(rawLogs) {
   });
 }
 
+function toMinutesOfDay(str) {
+  if (!str) return null;
+  const iso = new Date(str);
+  if (!Number.isNaN(iso.getTime()) && String(str).includes('T')) {
+    return iso.getHours() * 60 + iso.getMinutes();
+  }
+  const m = String(str).match(/(\d{1,2})[:.](\d{2})/);
+  if (!m) return null;
+  return Number(m[1]) * 60 + Number(m[2]);
+}
+
+function buildEnrichedChartRows(rows, actionLogs, bmkg) {
+  if (!Array.isArray(rows) || rows.length === 0) return [];
+  const outdoorRh =
+    bmkg && bmkg.rhLuar !== undefined && bmkg.rhLuar !== null && !Number.isNaN(Number(bmkg.rhLuar))
+      ? Number(bmkg.rhLuar)
+      : undefined;
+
+  const markerByIdx = new Map();
+  const actionsB = (actionLogs || []).filter((a) =>
+    String(a.node || '').toLowerCase().includes('wadah b')
+  );
+
+  for (const act of actionsB) {
+    const label = String(act.aksi || '').toUpperCase().includes('BUKA') ? 'Buka' : 'Tutup';
+    const actMin = toMinutesOfDay(act.waktu);
+    let bestIdx = -1;
+    let bestDiff = Infinity;
+
+    rows.forEach((row, idx) => {
+      const rowNorm = String(row.waktu || '').replace('.', ':');
+      const actNorm = String(act.waktu || '').replace('.', ':');
+      if (rowNorm && actNorm && rowNorm === actNorm) {
+        bestIdx = idx;
+        bestDiff = 0;
+        return;
+      }
+      const rowMin = toMinutesOfDay(row.rawTimestamp) ?? toMinutesOfDay(row.waktu);
+      if (actMin !== null && rowMin !== null) {
+        const diff = Math.abs(rowMin - actMin);
+        if (diff <= 45 && diff < bestDiff) {
+          bestDiff = diff;
+          bestIdx = idx;
+        }
+      }
+    });
+
+    if (bestIdx >= 0 && !markerByIdx.has(bestIdx)) {
+      markerByIdx.set(bestIdx, label);
+    }
+  }
+
+  return rows.map((row, idx) => ({
+    ...row,
+    ...(outdoorRh !== undefined ? { rhLuar: outdoorRh } : {}),
+    aksiB: markerByIdx.get(idx) ?? null,
+  }));
+}
+
 function createFallbackDataset() {
   const parsed = parseTelemetryCsv(SAMPLE_CSV);
   return {
@@ -89,7 +148,7 @@ function createFallbackDataset() {
   };
 }
 
-export default function DashboardView({ user, onLogout }) {
+export default function DashboardView({ user, onLogout, locationState, onDetectLocation }) {
   const [activeTab, setActiveTab] = useState('live');
   const [profileOpen, setProfileOpen] = useState(false);
   const profileRef = useRef(null);
@@ -115,8 +174,16 @@ export default function DashboardView({ user, onLogout }) {
 
   const [rhAmbang, setRhAmbang] = useState(70);
   const [deltaMin, setDeltaMin] = useState(4);
-  const [adm4, setAdm4] = useState('32.73.01.1001');
+  const [adm4, setAdm4] = useState('');
+  const [locationLabel, setLocationLabel] = useState('');
+  const [bmkgEndpoint, setBmkgEndpoint] = useState('');
+  const [connectionMode, setConnectionMode] = useState('local');
   const [webhookUrl, setWebhookUrl] = useState('');
+  const [localIngestUrl, setLocalIngestUrl] = useState('');
+  const [backendDecision, setBackendDecision] = useState(null);
+  const [autoRefresh, setAutoRefresh] = useState(true);
+  const [lastRefreshedAt, setLastRefreshedAt] = useState('');
+  const [copiedUrl, setCopiedUrl] = useState(false);
   const [savedNotice, setSavedNotice] = useState('');
 
   const [actionLogs, setActionLogs] = useState([]);
@@ -125,41 +192,95 @@ export default function DashboardView({ user, onLogout }) {
   const [aksiInput, setAksiInput] = useState('BUKA');
   const [catatanInput, setCatatanInput] = useState('');
 
-  const loadDashboardFromBackend = async () => {
-    setIsLoadingData(true);
+  const applyDashboardPayload = (data) => {
+    if (data.config) {
+      setRhAmbang(data.config.rhAmbang ?? 70);
+      setDeltaMin(data.config.deltaMin ?? 4);
+      setAdm4(data.config.adm4 ?? '');
+      setLocationLabel(data.config.locationLabel ?? data.bmkg?.locationLabel ?? '');
+      setBmkgEndpoint(
+        data.config.bmkgEndpoint ??
+          data.bmkg?.bmkgEndpoint ??
+          (data.config.adm4
+            ? `https://api.bmkg.go.id/publik/prakiraan-cuaca?adm4=${data.config.adm4}`
+            : '')
+      );
+      setConnectionMode(data.config.connectionMode || 'local');
+      setWebhookUrl(data.config.appsScriptUrl ?? '');
+    }
+    if (data.localIngestUrl) {
+      setLocalIngestUrl(data.localIngestUrl);
+    }
+    if (data.decision) {
+      setBackendDecision(data.decision);
+    }
+    if (Array.isArray(data.logs) && data.logs.length > 0) {
+      const mapped = mapRawLogsToRows(data.logs);
+      setDataset({
+        rows: mapped,
+        totalRows: mapped.length,
+        sourceLabel: data.isSampleDataset ? 'Backend (Data Uji)' : 'Backend (Live)',
+        isSample: Boolean(data.isSampleDataset),
+      });
+    }
+    if (Array.isArray(data.actions)) setActionLogs(data.actions);
+    if (Array.isArray(data.incidents)) setIncidents(data.incidents);
+    if (data.bmkg) {
+      setBmkgState({ status: 'ready', data: data.bmkg, error: '' });
+    }
+    if (data.bmkgError) {
+      setBmkgState((prev) => ({ ...prev, status: 'error', error: data.bmkgError }));
+    }
+    setLastRefreshedAt(
+      new Date().toLocaleTimeString('id-ID', {
+        hour: '2-digit',
+        minute: '2-digit',
+        second: '2-digit',
+      })
+    );
+  };
+
+  const loadDashboardFromBackend = async ({ silent = false, syncCloud = false } = {}) => {
+    if (!silent) setIsLoadingData(true);
     try {
+      if (syncCloud && connectionMode === 'apps_script' && webhookUrl.trim()) {
+        await apiClient.syncAppsScript(webhookUrl.trim());
+      }
       const data = await apiClient.getDashboard();
-      if (data.config) {
-        setRhAmbang(data.config.rhAmbang ?? 70);
-        setDeltaMin(data.config.deltaMin ?? 4);
-        setAdm4(data.config.adm4 ?? '');
-        setWebhookUrl(data.config.appsScriptUrl ?? '');
-      }
-      if (Array.isArray(data.logs) && data.logs.length > 0) {
-        const mapped = mapRawLogsToRows(data.logs);
-        setDataset({
-          rows: mapped,
-          totalRows: mapped.length,
-          sourceLabel: data.isSampleDataset ? 'Backend (Data Uji)' : 'Backend (Live)',
-          isSample: Boolean(data.isSampleDataset),
-        });
-      }
-      if (Array.isArray(data.actions)) setActionLogs(data.actions);
-      if (Array.isArray(data.incidents)) setIncidents(data.incidents);
-      if (data.bmkg) {
-        setBmkgState({ status: 'ready', data: data.bmkg, error: '' });
-      }
+      applyDashboardPayload(data);
       setDataError('');
     } catch (err) {
       setDataError(err.message);
     } finally {
-      setIsLoadingData(false);
+      if (!silent) setIsLoadingData(false);
     }
   };
 
   useEffect(() => {
     loadDashboardFromBackend();
   }, []);
+
+  useEffect(() => {
+    if (locationState?.status === 'ready' && locationState.adm4) {
+      setAdm4(locationState.adm4);
+      setLocationLabel(locationState.locationLabel || '');
+      setBmkgEndpoint(locationState.bmkgEndpoint || '');
+      if (locationState.bmkg) {
+        setBmkgState({ status: 'ready', data: locationState.bmkg, error: '' });
+      }
+      if (locationState.decision) {
+        setBackendDecision(locationState.decision);
+      }
+    }
+  }, [locationState]);
+
+  useEffect(() => {
+    if (!autoRefresh) return undefined;
+    const timer = setInterval(() => {
+      loadDashboardFromBackend({ silent: true, syncCloud: true });
+    }, 30000);
+    return () => clearInterval(timer);
+  }, [autoRefresh, connectionMode, webhookUrl]);
 
   useEffect(() => {
     const onDocClick = (e) => {
@@ -193,6 +314,9 @@ export default function DashboardView({ user, onLogout }) {
     try {
       const res = await apiClient.fetchBmkg(code);
       setBmkgState({ status: 'ready', data: res.bmkg, error: '' });
+      if (res.bmkg?.locationLabel) setLocationLabel(res.bmkg.locationLabel);
+      if (res.bmkg?.bmkgEndpoint) setBmkgEndpoint(res.bmkg.bmkgEndpoint);
+      if (res.decision) setBackendDecision(res.decision);
     } catch (err) {
       setBmkgState((prev) => ({
         ...prev,
@@ -289,16 +413,30 @@ export default function DashboardView({ user, onLogout }) {
   const handleSaveSettings = async (e) => {
     e.preventDefault();
     try {
-      await apiClient.saveConfig({
+      const res = await apiClient.saveConfig({
         rhAmbang,
         deltaMin,
         adm4,
+        connectionMode,
         appsScriptUrl: webhookUrl,
       });
+      if (res.decision) setBackendDecision(res.decision);
+      if (res.bmkg) setBmkgState({ status: 'ready', data: res.bmkg, error: '' });
       setSavedNotice('Konfigurasi disimpan ke backend.');
       setTimeout(() => setSavedNotice(''), 2500);
     } catch (err) {
       setDataError(err.message);
+    }
+  };
+
+  const handleCopyLocalUrl = async () => {
+    if (!localIngestUrl) return;
+    try {
+      await navigator.clipboard.writeText(localIngestUrl);
+      setCopiedUrl(true);
+      setTimeout(() => setCopiedUrl(false), 2000);
+    } catch {
+      setDataError('Gagal menyalin URL ke clipboard.');
     }
   };
 
@@ -308,15 +446,25 @@ export default function DashboardView({ user, onLogout }) {
   const initial = user?.name ? user.name.slice(0, 1).toUpperCase() : 'P';
 
   const bmkg = bmkgState.data;
-  const bmkgAgeMinutes = bmkg
-    ? Math.max(0, Math.round((Date.now() - bmkg.fetchedAt) / 60000))
-    : null;
+  const bmkgAgeMinutes =
+    bmkg?.usiaMenit !== undefined && bmkg?.usiaMenit !== null
+      ? bmkg.usiaMenit
+      : bmkg
+        ? Math.max(0, Math.round((Date.now() - bmkg.fetchedAt) / 60000))
+        : null;
 
-  let saranLabel = 'TUTUP';
-  let saranAlasan = `RH dalam Wadah B ${latest.rhB}% berada di bawah ambang ${rhAmbang}%.`;
-  let shouldOpenB = false;
+  const chartRows = buildEnrichedChartRows(rows, actionLogs, bmkg);
+  const rhChartValues = chartRows.flatMap((r) =>
+    [r.rhA, r.rhB, r.rhLuar].filter((v) => typeof v === 'number' && !Number.isNaN(v))
+  );
 
-  if (latest.rhB > rhAmbang) {
+  let saranLabel = backendDecision?.status ?? 'TUTUP';
+  let saranAlasan =
+    backendDecision?.alasan ??
+    `RH dalam Wadah B ${latest.rhB}% berada di bawah ambang ${rhAmbang}%.`;
+  let shouldOpenB = backendDecision ? Boolean(backendDecision.ledOn) : false;
+
+  if (!backendDecision && latest.rhB > rhAmbang) {
     if (bmkg?.hujan) {
       saranAlasan = `RH dalam ${latest.rhB}% > ambang ${rhAmbang}%, tetapi BMKG menandai hujan.`;
     } else if (bmkg && latest.rhB - bmkg.rhLuar < deltaMin) {
@@ -401,9 +549,38 @@ export default function DashboardView({ user, onLogout }) {
             >
               {dataset.sourceLabel}
             </span>
+            <span className="hidden rounded-full bg-[#F5F2EB] px-3 py-1 text-[11px] font-bold text-[#555852] lg:inline-flex">
+              Jalur: {connectionMode === 'apps_script' ? 'Google Sheets' : 'Backend Lokal'}
+            </span>
           </div>
 
-          <div className="flex items-center gap-2.5">
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setAutoRefresh((prev) => !prev)}
+              aria-pressed={autoRefresh}
+              title={lastRefreshedAt ? `Pembaruan terakhir: ${lastRefreshedAt}` : 'Auto-refresh tiap 30 detik'}
+              className={`hidden min-h-[38px] items-center gap-1.5 rounded-full border px-3.5 text-xs font-bold transition-colors sm:inline-flex ${
+                autoRefresh
+                  ? 'border-[#C58315] bg-[#FFF9EE] text-[#161815]'
+                  : 'border-[#D4CEC0] bg-white text-[#555852]'
+              }`}
+            >
+              <span
+                aria-hidden="true"
+                className={`h-2 w-2 rounded-full ${
+                  autoRefresh ? 'bg-[#C58315]' : 'bg-[#D4CEC0]'
+                }`}
+              />
+              Auto 30d
+            </button>
+            <button
+              type="button"
+              onClick={() => loadDashboardFromBackend({ syncCloud: true })}
+              className="hidden min-h-[38px] items-center rounded-full border border-[#D4CEC0] bg-white px-3.5 text-xs font-bold text-[#161815] hover:border-[#161815] sm:inline-flex"
+            >
+              Segarkan
+            </button>
             <input
               ref={fileInputRef}
               type="file"
@@ -546,15 +723,26 @@ export default function DashboardView({ user, onLogout }) {
                   </article>
 
                   <article className="flex flex-col justify-between rounded-3xl border border-[#E5E0D5] bg-white p-5 shadow-xs">
-                    <div className="flex items-center justify-between">
+                    <div className="flex items-center justify-between gap-2">
                       <span className="text-xs font-bold text-[#555852]">Prakiraan BMKG</span>
-                      <button
-                        type="button"
-                        onClick={() => fetchBmkgForecast()}
-                        className="text-[11px] font-bold text-[#C58315] hover:underline"
-                      >
-                        {bmkgState.status === 'loading' ? 'Memuat...' : 'Perbarui'}
-                      </button>
+                      <div className="flex items-center gap-2">
+                        {onDetectLocation && (
+                          <button
+                            type="button"
+                            onClick={onDetectLocation}
+                            className="text-[11px] font-bold text-[#555852] hover:text-[#161815] hover:underline"
+                          >
+                            {locationState?.status === 'locating' ? 'Mendeteksi...' : 'Lokasi Saya'}
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => fetchBmkgForecast()}
+                          className="text-[11px] font-bold text-[#C58315] hover:underline"
+                        >
+                          {bmkgState.status === 'loading' ? 'Memuat...' : 'Perbarui'}
+                        </button>
+                      </div>
                     </div>
                     {bmkg && (
                       <>
@@ -566,8 +754,12 @@ export default function DashboardView({ user, onLogout }) {
                             {bmkg.suhuLuar}°C
                           </span>
                         </div>
-                        <p className="mt-3 border-t border-[#F5F2EB] pt-2.5 text-[11px] font-semibold text-[#555852]">
+                        <p className="mt-1 truncate text-[11px] font-semibold text-[#161815]" title={locationLabel || bmkg.locationLabel || adm4}>
+                          {locationLabel || bmkg.locationLabel || (adm4 ? `Wilayah ${adm4}` : 'Lokasi contoh')}
+                        </p>
+                        <p className="mt-2 border-t border-[#F5F2EB] pt-2 text-[11px] font-semibold text-[#555852]">
                           {bmkg.hujan ? 'Hujan' : 'Tidak hujan'} · Usia data {bmkgAgeMinutes} mnt
+                          {bmkg.isStale ? ' (Perlu pembaruan)' : ''}
                         </p>
                       </>
                     )}
@@ -599,14 +791,16 @@ export default function DashboardView({ user, onLogout }) {
                 <div className="lg:col-span-7">
                   <TelemetryChart
                     title="RH Dalam Wadah A vs B"
-                    subtitle="Deret waktu kelembapan relatif dan garis ambang batas."
-                    data={rows}
+                    subtitle="Deret waktu kelembapan relatif, ambang batas, penanda aksi B, dan RH luar BMKG."
+                    data={chartRows}
                     keyA="rhA"
                     keyB="rhB"
+                    keyOutdoor={bmkg ? 'rhLuar' : undefined}
                     unit="%"
-                    minAxis={Math.min(50, ...rows.map((r) => Math.floor(Math.min(r.rhA, r.rhB) - 3)))}
-                    maxAxis={Math.max(85, ...rows.map((r) => Math.ceil(Math.max(r.rhA, r.rhB) + 3)))}
+                    minAxis={Math.min(50, ...rhChartValues.map((v) => Math.floor(v - 3)))}
+                    maxAxis={Math.max(85, ...rhChartValues.map((v) => Math.ceil(v + 3)))}
                     threshold={rhAmbang}
+                    showVentMarkers
                     badgeLabel={dataset.isSample ? 'Contoh Uji' : 'Data Terukur'}
                   />
                 </div>
@@ -817,17 +1011,26 @@ export default function DashboardView({ user, onLogout }) {
                 </div>
                 <div>
                   <label htmlFor="cfg-adm4" className="block text-xs font-bold text-[#161815]">
-                    Kode Wilayah BMKG (adm4)
+                    Kode Wilayah BMKG (adm4) &amp; Lokasi Saat Ini
                   </label>
-                  <div className="mt-1.5 flex gap-2">
+                  <div className="mt-1.5 flex flex-wrap gap-2">
                     <input
                       id="cfg-adm4"
                       type="text"
                       value={adm4}
                       onChange={(e) => setAdm4(e.target.value)}
-                      placeholder="Contoh: 32.73.01.1001"
-                      className="min-h-[44px] w-full rounded-2xl border border-[#E5E0D5] bg-[#F5F2EB] px-4 text-sm"
+                      placeholder="Otomatis dari lokasi atau isi manual"
+                      className="min-h-[44px] min-w-[180px] flex-1 rounded-2xl border border-[#E5E0D5] bg-[#F5F2EB] px-4 text-sm"
                     />
+                    {onDetectLocation && (
+                      <button
+                        type="button"
+                        onClick={onDetectLocation}
+                        className="min-h-[44px] shrink-0 rounded-2xl border border-[#C58315] bg-[#FFF9EE] px-4 text-xs font-bold text-[#161815] hover:bg-[#C58315] hover:text-white"
+                      >
+                        {locationState?.status === 'locating' ? 'Mendeteksi...' : 'Gunakan Lokasi Saat Ini'}
+                      </button>
+                    )}
                     <button
                       type="button"
                       onClick={() => fetchBmkgForecast(adm4)}
@@ -836,37 +1039,112 @@ export default function DashboardView({ user, onLogout }) {
                       Cek BMKG
                     </button>
                   </div>
+                  {locationState?.error && (
+                    <p className="mt-1.5 text-xs font-semibold text-[#C05621]">{locationState.error}</p>
+                  )}
                   {bmkgState.status === 'error' && (
                     <p className="mt-1.5 text-xs font-semibold text-[#C05621]">{bmkgState.error}</p>
                   )}
+                  {bmkgEndpoint && (
+                    <p className="font-mono-tech mt-1.5 truncate text-[11px] font-semibold text-[#555852]" title={bmkgEndpoint}>
+                      Endpoint aktif: {bmkgEndpoint}
+                    </p>
+                  )}
                   {bmkgState.status === 'ready' && bmkg && !bmkg.isSample && (
-                    <p className="mt-1.5 text-xs font-semibold text-emerald-700">
-                      BMKG aktif: {bmkg.kondisi}, RH luar {bmkg.rhLuar}%
+                    <p className="mt-1 text-xs font-semibold text-emerald-700">
+                      BMKG aktif ({locationLabel || bmkg.locationLabel || adm4}): {bmkg.kondisi}, RH luar {bmkg.rhLuar}%
                     </p>
                   )}
                 </div>
-                <div>
-                  <label htmlFor="cfg-url" className="block text-xs font-bold text-[#161815]">
-                    URL Endpoint Google Apps Script
-                  </label>
-                  <div className="mt-1.5 flex gap-2">
-                    <input
-                      id="cfg-url"
-                      type="url"
-                      value={webhookUrl}
-                      onChange={(e) => setWebhookUrl(e.target.value)}
-                      placeholder="https://script.google.com/macros/s/..."
-                      className="min-h-[44px] w-full rounded-2xl border border-[#E5E0D5] bg-[#F5F2EB] px-4 text-sm"
-                    />
+                <div className="sm:col-span-2">
+                  <p className="text-xs font-bold text-[#161815]">
+                    Jalur Komunikasi NodeMCU
+                  </p>
+                  <p className="mt-0.5 text-xs text-[#555852]">
+                    Pilih jalur kirim data sensor. Boleh dibiarkan ke Backend Lokal dahulu atau dikosongkan sampai Apps Script siap.
+                  </p>
+                  <div className="mt-2.5 grid gap-3 sm:grid-cols-2">
                     <button
                       type="button"
-                      onClick={handleFetchEndpoint}
-                      className="min-h-[44px] shrink-0 rounded-2xl border border-[#D4CEC0] px-4 text-xs font-bold hover:bg-[#F5F2EB]"
+                      onClick={() => setConnectionMode('local')}
+                      className={`rounded-2xl border p-4 text-left transition-colors ${
+                        connectionMode === 'local'
+                          ? 'border-[#161815] bg-[#FFF9EE]'
+                          : 'border-[#E5E0D5] bg-[#F5F2EB]/60 hover:border-[#161815]/40'
+                      }`}
                     >
-                      Tarik Data
+                      <p className="text-xs font-extrabold text-[#161815]">
+                        Backend Lokal (WiFi Satu Jaringan)
+                      </p>
+                      <p className="mt-1 text-[11px] text-[#555852]">
+                        NodeMCU kirim langsung ke laptop melalui port 3001 dan langsung menerima keputusan LED.
+                      </p>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setConnectionMode('apps_script')}
+                      className={`rounded-2xl border p-4 text-left transition-colors ${
+                        connectionMode === 'apps_script'
+                          ? 'border-[#161815] bg-[#FFF9EE]'
+                          : 'border-[#E5E0D5] bg-[#F5F2EB]/60 hover:border-[#161815]/40'
+                      }`}
+                    >
+                      <p className="text-xs font-extrabold text-[#161815]">
+                        Google Sheets (Apps Script)
+                      </p>
+                      <p className="mt-1 text-[11px] text-[#555852]">
+                        NodeMCU mencatat ke Google Sheets, lalu auto-refresh dashboard menyinkronkan tab log, bmkg, dan aksi.
+                      </p>
                     </button>
                   </div>
                 </div>
+
+                {connectionMode === 'local' ? (
+                  <div className="sm:col-span-2">
+                    <label htmlFor="cfg-local-url" className="block text-xs font-bold text-[#161815]">
+                      Alamat Ingest NodeMCU Lokal (Otomatis Terdeteksi)
+                    </label>
+                    <div className="mt-1.5 flex gap-2">
+                      <input
+                        id="cfg-local-url"
+                        type="text"
+                        readOnly
+                        value={localIngestUrl || 'http://localhost:3001/api/log'}
+                        className="font-mono-tech min-h-[44px] w-full rounded-2xl border border-[#E5E0D5] bg-[#F5F2EB] px-4 text-xs font-semibold text-[#161815]"
+                      />
+                      <button
+                        type="button"
+                        onClick={handleCopyLocalUrl}
+                        className="min-h-[44px] shrink-0 rounded-2xl border border-[#D4CEC0] px-4 text-xs font-bold hover:bg-[#F5F2EB]"
+                      >
+                        {copiedUrl ? 'Tersalin' : 'Salin URL'}
+                      </button>
+                    </div>
+                  </div>
+                ) : (
+                  <div>
+                    <label htmlFor="cfg-url" className="block text-xs font-bold text-[#161815]">
+                      URL Endpoint Google Apps Script (Opsional)
+                    </label>
+                    <div className="mt-1.5 flex gap-2">
+                      <input
+                        id="cfg-url"
+                        type="url"
+                        value={webhookUrl}
+                        onChange={(e) => setWebhookUrl(e.target.value)}
+                        placeholder="https://script.google.com/macros/s/..."
+                        className="min-h-[44px] w-full rounded-2xl border border-[#E5E0D5] bg-[#F5F2EB] px-4 text-sm"
+                      />
+                      <button
+                        type="button"
+                        onClick={handleFetchEndpoint}
+                        className="min-h-[44px] shrink-0 rounded-2xl border border-[#D4CEC0] px-4 text-xs font-bold hover:bg-[#F5F2EB]"
+                      >
+                        Tarik Data
+                      </button>
+                    </div>
+                  </div>
+                )}
               </div>
 
               {savedNotice && (

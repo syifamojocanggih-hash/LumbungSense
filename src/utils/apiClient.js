@@ -46,6 +46,8 @@ export const apiClient = {
   importLogs: (rows) =>
     request('/api/logs/import', { method: 'POST', body: JSON.stringify({ rows }) }),
   fetchBmkg: (adm4) => request(`/api/bmkg?adm4=${encodeURIComponent(adm4)}`),
+  resolveLocation: (lat, lon) =>
+    request('/api/location/resolve', { method: 'POST', body: JSON.stringify({ lat, lon }) }),
   syncAppsScript: (url) =>
     request('/api/sync/apps-script', { method: 'POST', body: JSON.stringify({ url }) }),
   evaluateAi: () => request('/api/ai/evaluate'),

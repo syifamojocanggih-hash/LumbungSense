@@ -254,7 +254,7 @@ export default function TelemetryChart({
             const isActive = i === activeIdx;
 
             return (
-              <g key={d.waktu} className="cursor-pointer" onClick={() => setActiveIdx(i)}>
+              <g key={`${d.id ?? i}-${d.waktu}`} className="cursor-pointer" onClick={() => setActiveIdx(i)}>
                 <rect
                   x={cx - 22}
                   y={padY - 8}

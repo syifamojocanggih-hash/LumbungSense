@@ -1,6 +1,7 @@
 import http from 'node:http';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -8,6 +9,7 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const DATA_DIR = path.join(__dirname, 'data');
 const DB_PATH = path.join(DATA_DIR, 'db.json');
 const PORT = Number(process.env.PORT || 3001);
+const BMKG_TTL_MS = 3 * 60 * 60 * 1000; // 3 jam
 
 const DEFAULT_DB = {
   users: [],
@@ -15,7 +17,12 @@ const DEFAULT_DB = {
   config: {
     rhAmbang: 70,
     deltaMin: 4,
-    adm4: '32.73.01.1001',
+    adm4: '',
+    locationLabel: '',
+    bmkgEndpoint: '',
+    lastLat: null,
+    lastLon: null,
+    connectionMode: 'local', // 'local' | 'apps_script'
     appsScriptUrl: '',
   },
   logs: [
@@ -29,10 +36,23 @@ const DEFAULT_DB = {
     { id: 8, timestamp: '2026-12-16T22:00:00.000Z', suhu_A: 28.9, rh_A: 74.1, suhu_B: 28.4, rh_B: 67.6, status_LED: 0, RSSI: -61, uptime: 54000 },
   ],
   isSampleDataset: true,
+  lastDecisionStatus: null,
   actions: [],
   incidents: [],
   bmkg: null,
 };
+
+function getLocalIpAddress() {
+  const nets = os.networkInterfaces();
+  for (const name of Object.keys(nets)) {
+    for (const net of nets[name] || []) {
+      if (net.family === 'IPv4' && !net.internal) {
+        return net.address;
+      }
+    }
+  }
+  return '127.0.0.1';
+}
 
 function loadDb() {
   fs.mkdirSync(DATA_DIR, { recursive: true });
@@ -41,7 +61,12 @@ function loadDb() {
     return structuredClone(DEFAULT_DB);
   }
   try {
-    return JSON.parse(fs.readFileSync(DB_PATH, 'utf8'));
+    const parsed = JSON.parse(fs.readFileSync(DB_PATH, 'utf8'));
+    return {
+      ...structuredClone(DEFAULT_DB),
+      ...parsed,
+      config: { ...DEFAULT_DB.config, ...(parsed.config || {}) },
+    };
   } catch {
     return structuredClone(DEFAULT_DB);
   }
@@ -106,6 +131,318 @@ function authenticate(req, db) {
   return db.users.find((u) => u.id === userId) || null;
 }
 
+const wilayahCache = new Map();
+
+async function fetchWilayahList(urlPath) {
+  if (wilayahCache.has(urlPath)) {
+    return wilayahCache.get(urlPath);
+  }
+  const response = await fetch(`https://wilayah.id/api/${urlPath}`);
+  if (!response.ok) {
+    throw new Error(`Gagal mengambil data wilayah (${response.status}).`);
+  }
+  const json = await response.json();
+  const list = Array.isArray(json?.data) ? json.data : [];
+  wilayahCache.set(urlPath, list);
+  return list;
+}
+
+function normalizeWilayahText(text, { stripPrefixes = true } = {}) {
+  let out = String(text || '')
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .trim();
+
+  if (stripPrefixes) {
+    out = out
+      .replace(/\b(daerah istimewa|daerah khusus ibukota|dki|di)\b/g, ' ')
+      .replace(/\b(provinsi|kabupaten|kab\.?|kota|administrasi|adm\.?|kecamatan|kec\.?|kelurahan|kel\.?|desa)\b/g, ' ')
+      .replace(/\s+/g, ' ')
+      .trim();
+  }
+  return out;
+}
+
+function compactWilayahText(text) {
+  return normalizeWilayahText(text, { stripPrefixes: true }).replace(/[^a-z0-9]/g, '');
+}
+
+function findBestWilayahItem(items, candidates, { preferKota = false, preferKabupaten = false } = {}) {
+  const validCandidates = [...new Set(candidates.map((c) => String(c || '').trim()).filter(Boolean))];
+  if (validCandidates.length === 0 || !Array.isArray(items) || items.length === 0) return null;
+
+  let bestItem = null;
+  let bestScore = -1;
+
+  for (const item of items) {
+    const rawName = String(item.name || '');
+    const lowerName = rawName.toLowerCase();
+    const normName = normalizeWilayahText(rawName);
+    const compName = compactWilayahText(rawName);
+
+    for (let cIdx = 0; cIdx < validCandidates.length; cIdx++) {
+      const cand = validCandidates[cIdx];
+      const lowerCand = cand.toLowerCase();
+      const normCand = normalizeWilayahText(cand);
+      const compCand = compactWilayahText(cand);
+      if (!compCand) continue;
+
+      let score = 0;
+      if (lowerName === lowerCand) score = 100;
+      else if (normName === normCand) score = 90;
+      else if (compName === compCand) score = 85;
+      else if (compName.includes(compCand) || compCand.includes(compName)) score = 60;
+
+      if (score === 0) continue;
+
+      // Prioritaskan kandidat yang muncul lebih awal (lebih spesifik/sesuai level)
+      score -= cIdx * 2;
+      if (preferKota && lowerName.startsWith('kota')) score += 12;
+      if (preferKabupaten && lowerName.startsWith('kabupaten')) score += 12;
+
+      if (score > bestScore) {
+        bestScore = score;
+        bestItem = { ...item, matchedCandidate: cand };
+      }
+    }
+  }
+
+  return bestItem;
+}
+
+/**
+ * Mengonversi koordinat GPS (lat, lon) menjadi kode wilayah BMKG adm4 via Nominatim + wilayah.id.
+ */
+async function resolveCoordinatesToAdm4(lat, lon) {
+  const nomUrl = `https://nominatim.openstreetmap.org/reverse?lat=${encodeURIComponent(lat)}&lon=${encodeURIComponent(lon)}&format=jsonv2&accept-language=id&addressdetails=1`;
+  const geoRes = await fetch(nomUrl, {
+    headers: { 'User-Agent': 'LumbungSense/1.0 (https://lumbungsense.local)' },
+  });
+  if (!geoRes.ok) {
+    throw new Error(`Layanan geocoding mengembalikan HTTP ${geoRes.status}.`);
+  }
+  const geo = await geoRes.json();
+  const addr = geo?.address;
+  if (!addr) {
+    throw new Error('Alamat tidak ditemukan untuk koordinat tersebut.');
+  }
+  if (addr.country_code && addr.country_code.toLowerCase() !== 'id') {
+    throw new Error('Lokasi berada di luar Indonesia. Endpoint BMKG hanya mendukung wilayah Indonesia.');
+  }
+
+  const provinces = await fetchWilayahList('provinces.json');
+  const provCandidates = [
+    addr.state,
+    addr.province,
+    addr.region,
+    addr.city,
+    ...(addr['ISO3166-2-lvl4'] === 'ID-JK' ? ['DKI Jakarta'] : []),
+  ];
+  const province = findBestWilayahItem(provinces, provCandidates);
+  if (!province) {
+    throw new Error(`Provinsi tidak cocok untuk lokasi: ${addr.state || geo.display_name || '-'}`);
+  }
+
+  const regencies = await fetchWilayahList(`regencies/${province.code}.json`);
+  const regCandidates = [
+    addr.city,
+    addr.county,
+    addr.city_district,
+    addr.town,
+    addr.municipality,
+    addr.regency,
+    addr.state_district,
+  ];
+  const regency = findBestWilayahItem(regencies, regCandidates, {
+    preferKota: Boolean(addr.city && !addr.county),
+    preferKabupaten: Boolean(addr.county && !addr.city),
+  });
+  if (!regency) {
+    throw new Error(`Kabupaten/Kota tidak ditemukan di ${province.name}.`);
+  }
+
+  const districts = await fetchWilayahList(`districts/${regency.code}.json`);
+  const displayParts = String(geo.display_name || '')
+    .split(',')
+    .map((s) => s.trim())
+    .filter((s) => s && !/^\d+$/.test(s) && !/^indonesia$/i.test(s));
+  const areaCandidates = [
+    addr.subdistrict,
+    addr.district,
+    addr.city_district,
+    addr.village,
+    addr.suburb,
+    addr.town,
+    addr.neighbourhood,
+    addr.quarter,
+    addr.hamlet,
+    ...displayParts,
+  ];
+  const district = findBestWilayahItem(districts, areaCandidates) || districts[0];
+  if (!district) {
+    throw new Error(`Kecamatan tidak ditemukan di ${regency.name}.`);
+  }
+
+  const villages = await fetchWilayahList(`villages/${district.code}.json`);
+  const villageCandidates = areaCandidates.filter(
+    (c) => c && compactWilayahText(c) !== compactWilayahText(district.matchedCandidate || district.name)
+  );
+  const village = findBestWilayahItem(villages, villageCandidates) || villages[0];
+  if (!village) {
+    throw new Error(`Kelurahan/Desa tidak ditemukan di ${district.name}.`);
+  }
+
+  const adm4 = village.code;
+  const locationLabel = `${village.name}, ${district.name}, ${regency.name}, ${province.name}`;
+  const bmkgEndpoint = `https://api.bmkg.go.id/publik/prakiraan-cuaca?adm4=${adm4}`;
+
+  return { adm4, locationLabel, bmkgEndpoint };
+}
+
+/**
+ * Menarik prakiraan BMKG dari API resmi dan menyimpannya ke db.bmkg.
+ */
+async function fetchAndStoreBmkg(db, targetAdm4) {
+  const adm4 = String(targetAdm4 || db.config.adm4 || '').trim();
+  if (!adm4) {
+    return { ok: false, error: 'Kode wilayah adm4 belum diisi.' };
+  }
+
+  const bmkgEndpoint = `https://api.bmkg.go.id/publik/prakiraan-cuaca?adm4=${encodeURIComponent(adm4)}`;
+  const response = await fetch(bmkgEndpoint);
+  if (!response.ok) {
+    return { ok: false, error: `API BMKG mengembalikan HTTP ${response.status}.` };
+  }
+  const json = await response.json();
+  const flatSlots = json?.data?.[0]?.cuaca?.flat() || [];
+  const firstEntry = flatSlots[0];
+  if (!firstEntry) {
+    return { ok: false, error: 'Slot prakiraan BMKG tidak ditemukan untuk kode ini.' };
+  }
+
+  const lok = json?.lokasi;
+  const apiLocationLabel = lok
+    ? [lok.desa, lok.kecamatan, lok.kotkab, lok.provinsi].filter(Boolean).join(', ')
+    : '';
+  const locationLabel = apiLocationLabel || db.config.locationLabel || adm4;
+
+  const desc = String(firstEntry.weather_desc || 'Tidak diketahui');
+  db.bmkg = {
+    adm4,
+    locationLabel,
+    bmkgEndpoint,
+    rhLuar: Number(firstEntry.hu),
+    suhuLuar: Number(firstEntry.t),
+    kondisi: desc,
+    hujan: desc.toLowerCase().includes('hujan'),
+    waktuSlot: firstEntry.local_datetime || 'Slot terdekat',
+    slots: flatSlots.slice(0, 6).map((s) => ({
+      waktuSlot: s.local_datetime || '',
+      rhLuar: Number(s.hu),
+      suhuLuar: Number(s.t),
+      kondisi: String(s.weather_desc || ''),
+    })),
+    fetchedAt: Date.now(),
+    isSample: false,
+  };
+  db.config.adm4 = adm4;
+  db.config.locationLabel = locationLabel;
+  db.config.bmkgEndpoint = bmkgEndpoint;
+  return { ok: true, bmkg: db.bmkg };
+}
+
+/**
+ * Menjaga kesegaran data BMKG otomatis (refresh jika belum ada, sampel, atau usia >= 3 jam).
+ */
+async function ensureFreshBmkg(db) {
+  if (!db.config.adm4) return { refreshed: false, error: null };
+
+  const ageMs = db.bmkg?.fetchedAt ? Date.now() - db.bmkg.fetchedAt : Infinity;
+  const needsRefresh = !db.bmkg || db.bmkg.isSample || ageMs >= BMKG_TTL_MS || db.bmkg.adm4 !== db.config.adm4;
+  if (!needsRefresh) return { refreshed: false, error: null };
+
+  try {
+    const result = await fetchAndStoreBmkg(db, db.config.adm4);
+    return { refreshed: result.ok, error: result.ok ? null : result.error };
+  } catch (err) {
+    return { refreshed: false, error: err.message };
+  }
+}
+
+function decorateBmkg(bmkg) {
+  if (!bmkg) return null;
+  const usiaMenit = bmkg.fetchedAt ? Math.max(0, Math.round((Date.now() - bmkg.fetchedAt) / 60000)) : null;
+  return {
+    ...bmkg,
+    usiaMenit,
+    isStale: usiaMenit !== null ? usiaMenit > 180 : true,
+  };
+}
+
+/**
+ * Logika Penentu Aksi (Rule-Based) Terpusat di Backend (Single Source of Truth)
+ */
+function evaluateDecision(db, { recordTransition = false } = {}) {
+  const latest = db.logs.length > 0 ? db.logs[db.logs.length - 1] : null;
+  const { rhAmbang, deltaMin } = db.config;
+  const bmkg = db.bmkg;
+
+  if (!latest) {
+    return {
+      status: 'TUTUP',
+      ledOn: false,
+      alasan: 'Belum ada data pembacaan sensor.',
+      evaluatedAt: new Date().toISOString(),
+    };
+  }
+
+  const rhB = Number(latest.rh_B);
+  let status = 'TUTUP';
+  let ledOn = false;
+  let alasan = `RH dalam Wadah B ${rhB}% berada di bawah ambang ${rhAmbang}%.`;
+
+  if (rhB > rhAmbang) {
+    if (bmkg?.hujan) {
+      alasan = `RH dalam ${rhB}% > ambang ${rhAmbang}%, tetapi BMKG menandai hujan sehingga wadah ditahan tertutup.`;
+    } else if (bmkg && rhB - bmkg.rhLuar < deltaMin) {
+      alasan = `RH dalam ${rhB}% > ambang ${rhAmbang}%, selisih terhadap RH luar (${bmkg.rhLuar}%) kurang dari ${deltaMin}%.`;
+    } else {
+      status = 'BUKA';
+      ledOn = true;
+      alasan = bmkg
+        ? `RH dalam ${rhB}% > ambang ${rhAmbang}%, RH luar prakiraan ${bmkg.rhLuar}%, tidak ada hujan.`
+        : `RH dalam ${rhB}% > ambang ${rhAmbang}% (kode adm4 belum disetel).`;
+    }
+  }
+
+  if (recordTransition && !db.isSampleDataset && db.lastDecisionStatus !== status) {
+    db.lastDecisionStatus = status;
+    db.actions.unshift({
+      id: Date.now(),
+      waktu: new Date().toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' }) + ' WIB',
+      timestamp: new Date().toISOString(),
+      node: 'Wadah B',
+      aksi: status,
+      sumber: 'Saran Sistem',
+      pencatat: 'Sistem Backend (Otomatis)',
+      catatan: alasan,
+    });
+  } else if (db.lastDecisionStatus === null) {
+    db.lastDecisionStatus = status;
+  }
+
+  return {
+    status,
+    ledOn,
+    alasan,
+    rhB,
+    rhAmbang,
+    deltaMin,
+    evaluatedAt: new Date().toISOString(),
+  };
+}
+
 /**
  * Evaluasi & Pelatihan AI Ringan di Backend (OLS Linear Regression & Decision Tree Stump vs Baseline Naif)
  */
@@ -118,26 +455,19 @@ function evaluateAiModels(logs) {
       Number(r.rh_B) <= 100
   );
 
-  if (validLogs.length < 4) {
-    return null;
-  }
+  if (validLogs.length < 4) return null;
 
-  // Bangun pasangan (fitur t-1 -> target t)
   const samples = [];
   for (let i = 1; i < validLogs.length; i++) {
     const prev = validLogs[i - 1];
     const curr = validLogs[i];
-    const prev2 = i >= 2 ? validLogs[i - 2] : prev;
     samples.push({
       waktu: curr.timestamp,
       xRh: Number(prev.rh_B),
-      xDelta: Number(prev.rh_B) - Number(prev2.rh_B),
-      xSuhu: Number(prev.suhu_B),
       y: Number(curr.rh_B),
     });
   }
 
-  // 1. Latih Regresi Linear Sederhana (y = a * xRh + b) via Ordinary Least Squares
   const n = samples.length;
   const meanX = samples.reduce((s, p) => s + p.xRh, 0) / n;
   const meanY = samples.reduce((s, p) => s + p.y, 0) / n;
@@ -150,17 +480,12 @@ function evaluateAiModels(logs) {
   const slope = den > 1e-6 ? num / den : 0.85;
   const intercept = meanY - slope * meanX;
 
-  // 2. Latih Pohon Keputusan 2-Level (split pada median RH dan arah tren)
   const sortedX = [...samples].map((s) => s.xRh).sort((a, b) => a - b);
   const splitRh = sortedX[Math.floor(sortedX.length / 2)];
   const lowGroup = samples.filter((s) => s.xRh <= splitRh);
   const highGroup = samples.filter((s) => s.xRh > splitRh);
-  const meanLow = lowGroup.length
-    ? lowGroup.reduce((s, p) => s + p.y, 0) / lowGroup.length
-    : meanY;
-  const meanHigh = highGroup.length
-    ? highGroup.reduce((s, p) => s + p.y, 0) / highGroup.length
-    : meanY;
+  const meanLow = lowGroup.length ? lowGroup.reduce((s, p) => s + p.y, 0) / lowGroup.length : meanY;
+  const meanHigh = highGroup.length ? highGroup.reduce((s, p) => s + p.y, 0) / highGroup.length : meanY;
 
   const errsNaive = [];
   const errsOls = [];
@@ -176,11 +501,7 @@ function evaluateAiModels(logs) {
     errsOls.push(s.y - predOls);
     errsTree.push(s.y - predTree);
 
-    replayPoints.push({
-      waktu: s.waktu,
-      aktual: s.y,
-      prediksi: predOls,
-    });
+    replayPoints.push({ waktu: s.waktu, aktual: s.y, prediksi: predOls });
   }
 
   const metrics = (errs) => ({
@@ -188,8 +509,7 @@ function evaluateAiModels(logs) {
     rmse: `${Math.sqrt(errs.reduce((a, e) => a + e * e, 0) / errs.length).toFixed(2)}%`,
   });
 
-  // Proyeksi +60 menit (4 langkah x 15 menit) menggunakan bobot OLS
-  const lastRh = validLogs[validLogs.length - 1].rh_B;
+  const lastRh = Number(validLogs[validLogs.length - 1].rh_B);
   const stepPred = Number((slope * lastRh + intercept).toFixed(1));
   const delta60 = Math.max(-3, Math.min(3, stepPred - lastRh));
 
@@ -231,9 +551,14 @@ const server = http.createServer(async (req, res) => {
   const db = loadDb();
 
   try {
-    // Healthcheck
     if (req.method === 'GET' && pathname === '/api/health') {
-      return sendJson(res, 200, { ok: true, service: 'lumbungsense-backend', time: new Date().toISOString() });
+      return sendJson(res, 200, {
+        ok: true,
+        service: 'lumbungsense-backend',
+        localIp: getLocalIpAddress(),
+        port: PORT,
+        time: new Date().toISOString(),
+      });
     }
 
     // AUTH: Register
@@ -337,7 +662,7 @@ const server = http.createServer(async (req, res) => {
       });
     }
 
-    // TELEMETRY INGEST (Kompatibel dengan HTTP GET NodeMCU ESP8266)
+    // TELEMETRY INGEST (HTTP GET dari NodeMCU ESP8266 -> mengembalikan keputusan BUKA/TUTUP & LED)
     if (req.method === 'GET' && pathname === '/api/log' && urlObj.searchParams.has('suhu_A')) {
       const suhu_A = Number(urlObj.searchParams.get('suhu_A'));
       const rh_A = Number(urlObj.searchParams.get('rh_A'));
@@ -354,7 +679,10 @@ const server = http.createServer(async (req, res) => {
       if (db.isSampleDataset) {
         db.logs = [];
         db.isSampleDataset = false;
+        db.lastDecisionStatus = null;
       }
+
+      await ensureFreshBmkg(db);
 
       const entry = {
         id: Date.now(),
@@ -368,8 +696,47 @@ const server = http.createServer(async (req, res) => {
         uptime,
       };
       db.logs.push(entry);
+
+      const decision = evaluateDecision(db, { recordTransition: true });
       saveDb(db);
-      return sendJson(res, 201, { ok: true, entry });
+      return sendJson(res, 201, { ok: true, entry, decision });
+    }
+
+    // GEOLOCATION -> KODE WILAYAH ADM4 & ENDPOINT BMKG
+    if (req.method === 'POST' && pathname === '/api/location/resolve') {
+      const body = await readBody(req);
+      const lat = Number(body.lat);
+      const lon = Number(body.lon);
+      if (!Number.isFinite(lat) || !Number.isFinite(lon) || Math.abs(lat) > 90 || Math.abs(lon) > 180) {
+        return sendJson(res, 400, { error: 'Koordinat lat dan lon tidak valid.' });
+      }
+
+      try {
+        const resolved = await resolveCoordinatesToAdm4(lat, lon);
+        db.config.adm4 = resolved.adm4;
+        db.config.locationLabel = resolved.locationLabel;
+        db.config.bmkgEndpoint = resolved.bmkgEndpoint;
+        db.config.lastLat = Number(lat.toFixed(6));
+        db.config.lastLon = Number(lon.toFixed(6));
+
+        const bmkgRes = await fetchAndStoreBmkg(db, resolved.adm4);
+        const decision = evaluateDecision(db, { recordTransition: false });
+        saveDb(db);
+
+        return sendJson(res, 200, {
+          ok: true,
+          adm4: db.config.adm4,
+          locationLabel: db.config.locationLabel,
+          bmkgEndpoint: db.config.bmkgEndpoint,
+          lat: db.config.lastLat,
+          lon: db.config.lastLon,
+          bmkg: bmkgRes.ok ? decorateBmkg(bmkgRes.bmkg) : decorateBmkg(db.bmkg),
+          bmkgError: bmkgRes.ok ? null : bmkgRes.error,
+          decision,
+        });
+      } catch (err) {
+        return sendJson(res, 422, { error: err.message });
+      }
     }
 
     // Protected routes below
@@ -378,15 +745,23 @@ const server = http.createServer(async (req, res) => {
       return sendJson(res, 401, { error: 'Autentikasi diperlukan.' });
     }
 
-    // DASHBOARD BUNDLE
+    // DASHBOARD BUNDLE (auto-checks BMKG freshness + returns backend-evaluated decision & local IP)
     if (req.method === 'GET' && pathname === '/api/dashboard') {
+      const bmkgCheck = await ensureFreshBmkg(db);
+      const decision = evaluateDecision(db, { recordTransition: false });
+      if (bmkgCheck.refreshed) saveDb(db);
+
+      const localIp = getLocalIpAddress();
       return sendJson(res, 200, {
         config: db.config,
+        localIngestUrl: `http://${localIp}:${PORT}/api/log`,
         logs: db.logs,
         isSampleDataset: Boolean(db.isSampleDataset),
         actions: db.actions,
         incidents: db.incidents,
-        bmkg: db.bmkg,
+        bmkg: decorateBmkg(db.bmkg),
+        bmkgError: bmkgCheck.error,
+        decision,
       });
     }
 
@@ -408,47 +783,25 @@ const server = http.createServer(async (req, res) => {
         uptime: r.uptimeSec ?? r.uptime ?? null,
       }));
       db.isSampleDataset = false;
+      db.lastDecisionStatus = null;
+      const decision = evaluateDecision(db, { recordTransition: true });
       saveDb(db);
-      return sendJson(res, 200, { ok: true, count: db.logs.length });
+      return sendJson(res, 200, { ok: true, count: db.logs.length, decision });
     }
 
-    // BMKG WEATHER PROXY
+    // BMKG WEATHER PROXY (Manual Refresh)
     if (req.method === 'GET' && pathname === '/api/bmkg') {
       const adm4 = String(urlObj.searchParams.get('adm4') || db.config.adm4 || '').trim();
-      if (!adm4) {
-        return sendJson(res, 400, { error: 'Kode wilayah adm4 wajib diisi.' });
+      const result = await fetchAndStoreBmkg(db, adm4);
+      if (!result.ok) {
+        return sendJson(res, 400, { error: result.error });
       }
-
-      const response = await fetch(
-        `https://api.bmkg.go.id/publik/prakiraan-cuaca?adm4=${encodeURIComponent(adm4)}`
-      );
-      if (!response.ok) {
-        return sendJson(res, 502, { error: `API BMKG mengembalikan HTTP ${response.status}.` });
-      }
-      const json = await response.json();
-      const firstEntry = json?.data?.[0]?.cuaca?.flat()?.[0];
-      if (!firstEntry) {
-        return sendJson(res, 404, { error: 'Slot prakiraan BMKG tidak ditemukan untuk kode ini.' });
-      }
-
-      const desc = String(firstEntry.weather_desc || 'Tidak diketahui');
-      db.bmkg = {
-        adm4,
-        rhLuar: Number(firstEntry.hu),
-        suhuLuar: Number(firstEntry.t),
-        kondisi: desc,
-        hujan: desc.toLowerCase().includes('hujan'),
-        waktuSlot: firstEntry.local_datetime || 'Slot terdekat',
-        fetchedAt: Date.now(),
-        isSample: false,
-      };
-      db.config.adm4 = adm4;
+      const decision = evaluateDecision(db, { recordTransition: false });
       saveDb(db);
-
-      return sendJson(res, 200, { ok: true, bmkg: db.bmkg });
+      return sendJson(res, 200, { ok: true, bmkg: decorateBmkg(result.bmkg), decision });
     }
 
-    // SYNC FROM GOOGLE APPS SCRIPT (?mode=read)
+    // SYNC PENUH DARI GOOGLE APPS SCRIPT (log + bmkg + aksi)
     if (req.method === 'POST' && pathname === '/api/sync/apps-script') {
       const body = await readBody(req);
       const targetUrl = String(body.url || db.config.appsScriptUrl || '').trim();
@@ -463,25 +816,73 @@ const server = http.createServer(async (req, res) => {
       }
       const payload = await resSync.json();
       const rawLogs = Array.isArray(payload) ? payload : payload.log || payload.rows || [];
-      if (!Array.isArray(rawLogs) || rawLogs.length === 0) {
-        return sendJson(res, 404, { error: 'Sheet log masih kosong atau format tidak sesuai.' });
+
+      if (Array.isArray(rawLogs) && rawLogs.length > 0) {
+        db.logs = rawLogs.map((r, i) => ({
+          id: i + 1,
+          timestamp: r.timestamp || new Date().toISOString(),
+          suhu_A: Number(r.suhu_A),
+          rh_A: Number(r.rh_A),
+          suhu_B: Number(r.suhu_B),
+          rh_B: Number(r.rh_B),
+          status_LED: Number(r.status_LED || 0),
+          RSSI: r.RSSI !== undefined ? Number(r.RSSI) : null,
+          uptime: r.uptime !== undefined ? Number(r.uptime) : null,
+        }));
+        db.isSampleDataset = false;
       }
 
-      db.logs = rawLogs.map((r, i) => ({
-        id: i + 1,
-        timestamp: r.timestamp || new Date().toISOString(),
-        suhu_A: Number(r.suhu_A),
-        rh_A: Number(r.rh_A),
-        suhu_B: Number(r.suhu_B),
-        rh_B: Number(r.rh_B),
-        status_LED: Number(r.status_LED || 0),
-        RSSI: r.RSSI !== undefined ? Number(r.RSSI) : null,
-        uptime: r.uptime !== undefined ? Number(r.uptime) : null,
-      }));
-      db.isSampleDataset = false;
+      // Sinkronkan sheet bmkg bila tersedia
+      const rawBmkg = Array.isArray(payload?.bmkg) ? payload.bmkg : [];
+      if (rawBmkg.length > 0) {
+        const lastB = rawBmkg[rawBmkg.length - 1];
+        const parsedTime = Date.parse(lastB.waktu_tarik);
+        db.bmkg = {
+          adm4: db.config.adm4 || 'Google Sheets',
+          rhLuar: Number(lastB.rh_bmkg),
+          suhuLuar: Number(lastB.suhu_bmkg),
+          kondisi: String(lastB.kondisi_cuaca || ''),
+          hujan: String(lastB.kondisi_cuaca || '').toLowerCase().includes('hujan'),
+          waktuSlot: String(lastB.waktu_prakiraan || ''),
+          fetchedAt: Number.isFinite(parsedTime) ? parsedTime : Date.now(),
+          isSample: false,
+        };
+      }
+
+      // Sinkronkan sheet aksi bila tersedia
+      const rawAksi = Array.isArray(payload?.aksi) ? payload.aksi : [];
+      if (rawAksi.length > 0) {
+        db.actions = rawAksi
+          .map((a, idx) => {
+            const d = new Date(a.timestamp_aksi);
+            const waktu = !Number.isNaN(d.getTime())
+              ? d.toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' }) + ' WIB'
+              : String(a.timestamp_aksi || '');
+            return {
+              id: idx + 1,
+              waktu,
+              timestamp: a.timestamp_aksi || '',
+              node: String(a.wadah || 'Wadah B'),
+              aksi: String(a.tindakan || 'BUKA').toUpperCase(),
+              sumber: 'Google Sheets',
+              pencatat: String(a.petugas_jaga || 'Petugas'),
+              catatan: String(a.catatan_gangguan || ''),
+            };
+          })
+          .reverse();
+      }
+
       db.config.appsScriptUrl = targetUrl;
+      db.config.connectionMode = 'apps_script';
+      const decision = evaluateDecision(db, { recordTransition: true });
       saveDb(db);
-      return sendJson(res, 200, { ok: true, count: db.logs.length });
+      return sendJson(res, 200, {
+        ok: true,
+        count: db.logs.length,
+        bmkgCount: rawBmkg.length,
+        aksiCount: rawAksi.length,
+        decision,
+      });
     }
 
     // AI MODEL EVALUATION & FORECAST
@@ -502,6 +903,7 @@ const server = http.createServer(async (req, res) => {
         timestamp: new Date().toISOString(),
         node: String(body.node || 'Wadah B'),
         aksi: String(body.aksi || 'BUKA'),
+        sumber: 'Manual',
         pencatat: user.name,
         catatan: String(body.catatan || '').trim() || 'Dicatat petugas jaga',
       };
@@ -533,10 +935,18 @@ const server = http.createServer(async (req, res) => {
         rhAmbang: Number(body.rhAmbang ?? db.config.rhAmbang),
         deltaMin: Number(body.deltaMin ?? db.config.deltaMin),
         adm4: String(body.adm4 ?? db.config.adm4).trim(),
+        connectionMode: body.connectionMode === 'apps_script' ? 'apps_script' : 'local',
         appsScriptUrl: String(body.appsScriptUrl ?? db.config.appsScriptUrl).trim(),
       };
+      await ensureFreshBmkg(db);
+      const decision = evaluateDecision(db, { recordTransition: false });
       saveDb(db);
-      return sendJson(res, 200, { ok: true, config: db.config });
+      return sendJson(res, 200, {
+        ok: true,
+        config: db.config,
+        bmkg: decorateBmkg(db.bmkg),
+        decision,
+      });
     }
 
     // EXPORT CSV
@@ -559,6 +969,6 @@ const server = http.createServer(async (req, res) => {
   }
 });
 
-server.listen(PORT, () => {
-  console.log(`[LumbungSense API] Berjalan di http://localhost:${PORT}`);
+server.listen(PORT, '0.0.0.0', () => {
+  console.log(`[LumbungSense API] Berjalan di http://localhost:${PORT} (LAN: http://${getLocalIpAddress()}:${PORT})`);
 });

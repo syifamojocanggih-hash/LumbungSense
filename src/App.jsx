@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import Navbar from './components/Navbar';
 import HeroSection from './components/HeroSection';
 import BackgroundPage from './components/BackgroundPage';
@@ -24,6 +24,63 @@ function getStoredUser() {
 export default function App() {
   const [user, setUser] = useState(getStoredUser);
   const [authModal, setAuthModal] = useState({ open: false, mode: 'login' });
+  const [locationState, setLocationState] = useState({
+    status: 'idle',
+    adm4: '',
+    locationLabel: '',
+    bmkgEndpoint: '',
+    error: '',
+  });
+
+  const detectLocationAndEndpoint = useCallback(() => {
+    if (typeof navigator === 'undefined' || !navigator.geolocation) {
+      setLocationState((prev) => ({
+        ...prev,
+        status: 'error',
+        error: 'Browser tidak mendukung fitur lokasi (Geolocation).',
+      }));
+      return;
+    }
+
+    setLocationState((prev) => ({ ...prev, status: 'locating', error: '' }));
+    navigator.geolocation.getCurrentPosition(
+      async (pos) => {
+        try {
+          const res = await apiClient.resolveLocation(pos.coords.latitude, pos.coords.longitude);
+          setLocationState({
+            status: 'ready',
+            adm4: res.adm4 || '',
+            locationLabel: res.locationLabel || '',
+            bmkgEndpoint: res.bmkgEndpoint || '',
+            error: '',
+            bmkg: res.bmkg || null,
+            decision: res.decision || null,
+          });
+        } catch (err) {
+          setLocationState((prev) => ({
+            ...prev,
+            status: 'error',
+            error: err.message || 'Gagal menentukan kode wilayah BMKG dari lokasi saat ini.',
+          }));
+        }
+      },
+      (geoErr) => {
+        const denied = geoErr?.code === 1;
+        setLocationState((prev) => ({
+          ...prev,
+          status: denied ? 'denied' : 'error',
+          error: denied
+            ? 'Izin lokasi ditolak. Aktifkan izin lokasi browser atau isi kode adm4 manual.'
+            : 'Gagal membaca koordinat lokasi saat ini.',
+        }));
+      },
+      { enableHighAccuracy: false, timeout: 10000, maximumAge: 10 * 60 * 1000 }
+    );
+  }, []);
+
+  useEffect(() => {
+    detectLocationAndEndpoint();
+  }, [detectLocationAndEndpoint]);
 
   useEffect(() => {
     const token = getAuthToken();
@@ -60,7 +117,14 @@ export default function App() {
   };
 
   if (user) {
-    return <DashboardView user={user} onLogout={handleLogout} />;
+    return (
+      <DashboardView
+        user={user}
+        onLogout={handleLogout}
+        locationState={locationState}
+        onDetectLocation={detectLocationAndEndpoint}
+      />
+    );
   }
 
   return (
