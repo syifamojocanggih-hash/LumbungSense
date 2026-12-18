@@ -662,13 +662,9 @@ export default function DashboardView({ user, onLogout, locationState, onDetectL
               LumbungSense
             </span>
             <div className="hidden items-center gap-2.5 md:flex">
-              <h1 className="text-sm font-bold tracking-tight text-[#161815]">
+              <h1 className="text-lg font-extrabold tracking-tight text-[#161815]">
                 {activeNavItem.label}
               </h1>
-              <span className="inline-flex items-center gap-1.5 rounded-full border border-[#E8C98E] bg-[#FFF9EE] px-2.5 py-0.5 text-[11px] font-semibold text-[#9A630A]">
-                <span className="h-1.5 w-1.5 rounded-full bg-[#C58315]" />
-                {dataset.sourceLabel}
-              </span>
             </div>
           </div>
 
