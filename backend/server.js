@@ -1,53 +1,12 @@
 import http from 'node:http';
 import crypto from 'node:crypto';
-import fs from 'node:fs';
 import os from 'node:os';
-import path from 'node:path';
-import { fileURLToPath } from 'node:url';
 import { createMqttBridge } from './mqttBridge.js';
 import { attachWsBroker } from './wsBroker.js';
+import { getDbInfo, initDb, loadDb, saveDb } from './db.js';
 
-const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const DATA_DIR = path.join(__dirname, 'data');
-const DB_PATH = path.join(DATA_DIR, 'db.json');
 const PORT = Number(process.env.PORT || 3010);
 const BMKG_TTL_MS = 3 * 60 * 60 * 1000; // 3 jam
-
-const DEFAULT_DB = {
-  users: [],
-  sessions: {},
-  config: {
-    rhAmbang: 70,
-    deltaMin: 4,
-    adm4: '',
-    locationLabel: '',
-    bmkgEndpoint: '',
-    lastLat: null,
-    lastLon: null,
-    connectionMode: 'local', // 'local' | 'mqtt' | 'apps_script'
-    appsScriptUrl: '',
-    mqttBrokerUrl: 'mqtt://broker.emqx.io:1883',
-    mqttTelemetryTopic: 'lumbungsense/telemetry',
-    mqttDecisionTopic: 'lumbungsense/decision',
-    mqttUsername: '',
-    mqttPassword: '',
-  },
-  logs: [
-    { id: 1, timestamp: '2026-12-16T08:00:00.000Z', suhu_A: 27.8, rh_A: 66.2, suhu_B: 27.7, rh_B: 66.0, status_LED: 0, RSSI: -62, uptime: 3600 },
-    { id: 2, timestamp: '2026-12-16T10:00:00.000Z', suhu_A: 28.6, rh_A: 68.5, suhu_B: 28.4, rh_B: 67.1, status_LED: 0, RSSI: -61, uptime: 10800 },
-    { id: 3, timestamp: '2026-12-16T12:00:00.000Z', suhu_A: 30.1, rh_A: 71.4, suhu_B: 29.7, rh_B: 70.8, status_LED: 1, RSSI: -63, uptime: 18000 },
-    { id: 4, timestamp: '2026-12-16T14:00:00.000Z', suhu_A: 30.8, rh_A: 73.2, suhu_B: 29.3, rh_B: 67.4, status_LED: 0, RSSI: -60, uptime: 25200 },
-    { id: 5, timestamp: '2026-12-16T16:00:00.000Z', suhu_A: 29.9, rh_A: 72.0, suhu_B: 29.0, rh_B: 66.8, status_LED: 0, RSSI: -62, uptime: 32400 },
-    { id: 6, timestamp: '2026-12-16T18:00:00.000Z', suhu_A: 29.4, rh_A: 73.6, suhu_B: 28.9, rh_B: 68.2, status_LED: 0, RSSI: -61, uptime: 39600 },
-    { id: 7, timestamp: '2026-12-16T20:00:00.000Z', suhu_A: 29.1, rh_A: 74.8, suhu_B: 28.7, rh_B: 71.2, status_LED: 1, RSSI: -60, uptime: 46800 },
-    { id: 8, timestamp: '2026-12-16T22:00:00.000Z', suhu_A: 28.9, rh_A: 74.1, suhu_B: 28.4, rh_B: 67.6, status_LED: 0, RSSI: -61, uptime: 54000 },
-  ],
-  isSampleDataset: true,
-  lastDecisionStatus: null,
-  actions: [],
-  incidents: [],
-  bmkg: null,
-};
 
 function getLocalIpAddress() {
   const nets = os.networkInterfaces();
@@ -59,29 +18,6 @@ function getLocalIpAddress() {
     }
   }
   return '127.0.0.1';
-}
-
-function loadDb() {
-  fs.mkdirSync(DATA_DIR, { recursive: true });
-  if (!fs.existsSync(DB_PATH)) {
-    fs.writeFileSync(DB_PATH, JSON.stringify(DEFAULT_DB, null, 2), 'utf8');
-    return structuredClone(DEFAULT_DB);
-  }
-  try {
-    const parsed = JSON.parse(fs.readFileSync(DB_PATH, 'utf8'));
-    return {
-      ...structuredClone(DEFAULT_DB),
-      ...parsed,
-      config: { ...DEFAULT_DB.config, ...(parsed.config || {}) },
-    };
-  } catch {
-    return structuredClone(DEFAULT_DB);
-  }
-}
-
-function saveDb(db) {
-  fs.mkdirSync(DATA_DIR, { recursive: true });
-  fs.writeFileSync(DB_PATH, JSON.stringify(db, null, 2), 'utf8');
 }
 
 function hashPassword(password) {
@@ -446,6 +382,7 @@ function evaluateDecision(db, { recordTransition = false } = {}) {
     rhB,
     rhAmbang,
     deltaMin,
+    sampleIntervalSec: Number(db.config.sampleIntervalSec || 60),
     evaluatedAt: new Date().toISOString(),
   };
 }
@@ -581,11 +518,35 @@ async function ingestSensorReading(db, raw) {
   db.logs.push(entry);
 
   const decision = evaluateDecision(db, { recordTransition: true });
-  saveDb(db);
+  await saveDb(db);
   mqttBridge?.publishDecision(decision);
   wsBroker?.broadcastDecision(decision);
   wsBroker?.broadcastDashboardUpdate({ entry, decision });
   return { entry, decision };
+}
+
+/**
+ * Mendorong aksi/gangguan baru ke Google Apps Script (?mode=aksi) saat mode Apps Script aktif.
+ */
+async function pushActionToAppsScript(config, { wadah, tindakan, petugas, catatan }) {
+  const targetUrl = String(config?.appsScriptUrl || '').trim();
+  if (config?.connectionMode !== 'apps_script' || !targetUrl) {
+    return false;
+  }
+  const sep = targetUrl.includes('?') ? '&' : '?';
+  const qs = new URLSearchParams({
+    mode: 'aksi',
+    wadah: String(wadah || 'Wadah B'),
+    tindakan: String(tindakan || 'BUKA'),
+    petugas_jaga: String(petugas || 'Petugas'),
+    catatan_gangguan: String(catatan || ''),
+  });
+  try {
+    const res = await fetch(`${targetUrl}${sep}${qs.toString()}`);
+    return res.ok;
+  } catch {
+    return false;
+  }
 }
 
 let wsBroker = null;
@@ -616,6 +577,7 @@ const server = http.createServer(async (req, res) => {
       return sendJson(res, 200, {
         ok: true,
         service: 'lumbungsense-backend',
+        database: getDbInfo(),
         localIp: getLocalIpAddress(),
         port: PORT,
         time: new Date().toISOString(),
@@ -794,6 +756,7 @@ const server = http.createServer(async (req, res) => {
       const localIp = getLocalIpAddress();
       return sendJson(res, 200, {
         config: db.config,
+        database: getDbInfo(),
         localIngestUrl: `http://${localIp}:${PORT}/api/log`,
         mqttStatus: mqttBridge.getStatus(),
         wsStatus: wsBroker.getStatus(),
@@ -852,77 +815,140 @@ const server = http.createServer(async (req, res) => {
       }
 
       const sep = targetUrl.includes('?') ? '&' : '?';
-      const resSync = await fetch(`${targetUrl}${sep}mode=read`);
+      const resSync = await fetch(`${targetUrl}${sep}mode=read&limit=1000`);
       if (!resSync.ok) {
         return sendJson(res, 502, { error: `Apps Script mengembalikan HTTP ${resSync.status}.` });
       }
       const payload = await resSync.json();
       const rawLogs = Array.isArray(payload) ? payload : payload.log || payload.rows || [];
+      const validLogs = Array.isArray(rawLogs)
+        ? rawLogs.filter(
+            (r) => Number.isFinite(Number(r.suhu_A)) && Number.isFinite(Number(r.rh_A))
+          )
+        : [];
 
-      if (Array.isArray(rawLogs) && rawLogs.length > 0) {
-        db.logs = rawLogs.map((r, i) => ({
+      if (validLogs.length > 0) {
+        db.logs = validLogs.map((r, i) => ({
           id: i + 1,
           timestamp: r.timestamp || new Date().toISOString(),
           suhu_A: Number(r.suhu_A),
           rh_A: Number(r.rh_A),
-          suhu_B: Number(r.suhu_B),
-          rh_B: Number(r.rh_B),
+          suhu_B: Number(r.suhu_B || 0),
+          rh_B: Number(r.rh_B || 0),
           status_LED: Number(r.status_LED || 0),
-          RSSI: r.RSSI !== undefined ? Number(r.RSSI) : null,
-          uptime: r.uptime !== undefined ? Number(r.uptime) : null,
+          RSSI: r.RSSI !== undefined && r.RSSI !== '' ? Number(r.RSSI) : null,
+          uptime: r.uptime !== undefined && r.uptime !== '' ? Number(r.uptime) : null,
         }));
         db.isSampleDataset = false;
       }
 
+      if (payload?.adm4 && !db.config.adm4) {
+        db.config.adm4 = String(payload.adm4).trim();
+      }
+
       // Sinkronkan sheet bmkg bila tersedia
       const rawBmkg = Array.isArray(payload?.bmkg) ? payload.bmkg : [];
-      if (rawBmkg.length > 0) {
-        const lastB = rawBmkg[rawBmkg.length - 1];
+      const validBmkg = rawBmkg.filter(
+        (b) => Number.isFinite(Number(b.rh_bmkg)) && Number.isFinite(Number(b.suhu_bmkg))
+      );
+      if (validBmkg.length > 0) {
+        const lastB = validBmkg[validBmkg.length - 1];
         const parsedTime = Date.parse(lastB.waktu_tarik);
+        const bmkgAdm4 = String(payload?.adm4 || db.config.adm4 || 'Google Sheets').trim();
         db.bmkg = {
-          adm4: db.config.adm4 || 'Google Sheets',
+          adm4: bmkgAdm4,
+          locationLabel: db.config.locationLabel || `Google Sheets (${bmkgAdm4})`,
+          bmkgEndpoint: db.config.bmkgEndpoint || targetUrl,
           rhLuar: Number(lastB.rh_bmkg),
           suhuLuar: Number(lastB.suhu_bmkg),
           kondisi: String(lastB.kondisi_cuaca || ''),
           hujan: String(lastB.kondisi_cuaca || '').toLowerCase().includes('hujan'),
           waktuSlot: String(lastB.waktu_prakiraan || ''),
+          slots: validBmkg.slice(-6).map((b) => ({
+            waktuSlot: String(b.waktu_prakiraan || b.waktu_tarik || ''),
+            rhLuar: Number(b.rh_bmkg),
+            suhuLuar: Number(b.suhu_bmkg),
+            kondisi: String(b.kondisi_cuaca || ''),
+          })),
           fetchedAt: Number.isFinite(parsedTime) ? parsedTime : Date.now(),
           isSample: false,
         };
       }
 
-      // Sinkronkan sheet aksi bila tersedia
+      // Sinkronkan sheet aksi & gangguan bila tersedia
       const rawAksi = Array.isArray(payload?.aksi) ? payload.aksi : [];
-      if (rawAksi.length > 0) {
-        db.actions = rawAksi
-          .map((a, idx) => {
-            const d = new Date(a.timestamp_aksi);
-            const waktu = !Number.isNaN(d.getTime())
-              ? d.toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' }) + ' WIB'
-              : String(a.timestamp_aksi || '');
-            return {
-              id: idx + 1,
-              waktu,
-              timestamp: a.timestamp_aksi || '',
-              node: String(a.wadah || 'Wadah B'),
-              aksi: String(a.tindakan || 'BUKA').toUpperCase(),
-              sumber: 'Google Sheets',
-              pencatat: String(a.petugas_jaga || 'Petugas'),
-              catatan: String(a.catatan_gangguan || ''),
-            };
-          })
-          .reverse();
+      const validAksi = rawAksi.filter(
+        (a) => a && (String(a.timestamp_aksi || '').trim() || String(a.tindakan || '').trim())
+      );
+
+      let syncedActionsCount = 0;
+      let syncedIncidentsCount = 0;
+
+      if (validAksi.length > 0) {
+        const sheetActions = [];
+        const sheetIncidents = [];
+
+        validAksi.forEach((a, idx) => {
+          const tsRaw = String(a.timestamp_aksi || '');
+          const d = new Date(tsRaw);
+          const waktu = !Number.isNaN(d.getTime())
+            ? d.toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' }) + ' WIB'
+            : tsRaw;
+          const tindakan = String(a.tindakan || 'BUKA').trim().toUpperCase();
+          const catatan = String(a.catatan_gangguan || '').trim();
+
+          if (tindakan === 'GANGGUAN') {
+            if (catatan) {
+              sheetIncidents.push({ id: idx + 1, waktu, timestamp: tsRaw, keterangan: catatan });
+            }
+            return;
+          }
+
+          sheetActions.push({
+            id: idx + 1,
+            waktu,
+            timestamp: tsRaw,
+            node: String(a.wadah || 'Wadah B'),
+            aksi: tindakan,
+            sumber: 'Google Sheets',
+            pencatat: String(a.petugas_jaga || 'Petugas'),
+            catatan: catatan || 'Tercatat di Google Sheets',
+          });
+        });
+
+        const seenKeys = new Set(
+          sheetActions.map((s) => `${s.timestamp}|${s.node}|${s.aksi}`)
+        );
+        const unpushedLocal = db.actions.filter(
+          (l) => l.sumber !== 'Google Sheets' && !seenKeys.has(`${l.timestamp}|${l.node}|${l.aksi}`)
+        );
+        db.actions = [...unpushedLocal, ...sheetActions.reverse()];
+        syncedActionsCount = sheetActions.length;
+
+        if (sheetIncidents.length > 0) {
+          const seenInc = new Set(sheetIncidents.map((i) => `${i.timestamp}|${i.keterangan}`));
+          const localInc = db.incidents.filter((l) => !seenInc.has(`${l.timestamp || ''}|${l.keterangan}`));
+          db.incidents = [...localInc, ...sheetIncidents.reverse()];
+          syncedIncidentsCount = sheetIncidents.length;
+        }
       }
 
       db.config.appsScriptUrl = targetUrl;
       db.config.connectionMode = 'apps_script';
       const decision = evaluateDecision(db, { recordTransition: true });
       saveDb(db);
+      wsBroker?.broadcastDecision(decision);
+      wsBroker?.broadcastDashboardUpdate({ entry: db.logs[db.logs.length - 1] || null, decision });
+
       return sendJson(res, 200, {
         ok: true,
         count: db.logs.length,
-        bmkgCount: rawBmkg.length,
-        aksiCount: rawAksi.length,
+        bmkgCount: validBmkg.length,
+        aksiCount: syncedActionsCount,
+        incidentCount: syncedIncidentsCount,
+        bmkg: decorateBmkg(db.bmkg),
+        actions: db.actions,
+        incidents: db.incidents,
         decision,
       });
     }
@@ -951,7 +977,13 @@ const server = http.createServer(async (req, res) => {
       };
       db.actions.unshift(entry);
       saveDb(db);
-      return sendJson(res, 201, { ok: true, entry });
+      const sheetSynced = await pushActionToAppsScript(db.config, {
+        wadah: entry.node,
+        tindakan: entry.aksi,
+        petugas: entry.pencatat,
+        catatan: entry.catatan,
+      });
+      return sendJson(res, 201, { ok: true, entry, sheetSynced });
     }
 
     // LOG GANGGUAN OPERASIONAL
@@ -963,11 +995,18 @@ const server = http.createServer(async (req, res) => {
       const entry = {
         id: Date.now(),
         waktu: new Date().toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' }) + ' WIB',
+        timestamp: new Date().toISOString(),
         keterangan,
       };
       db.incidents.unshift(entry);
       saveDb(db);
-      return sendJson(res, 201, { ok: true, entry });
+      const sheetSynced = await pushActionToAppsScript(db.config, {
+        wadah: 'Sistem',
+        tindakan: 'GANGGUAN',
+        petugas: user.name,
+        catatan: keterangan,
+      });
+      return sendJson(res, 201, { ok: true, entry, sheetSynced });
     }
 
     // MQTT TEST PUBLISH (Menguji round-trip publish -> subscribe lewat broker aktif)
@@ -1007,6 +1046,7 @@ const server = http.createServer(async (req, res) => {
         ...db.config,
         rhAmbang: Number(body.rhAmbang ?? db.config.rhAmbang),
         deltaMin: Number(body.deltaMin ?? db.config.deltaMin),
+        sampleIntervalSec: Math.max(10, Math.min(600, Number(body.sampleIntervalSec ?? db.config.sampleIntervalSec ?? 60))),
         adm4: String(body.adm4 ?? db.config.adm4).trim(),
         connectionMode: nextMode,
         appsScriptUrl: String(body.appsScriptUrl ?? db.config.appsScriptUrl).trim(),
@@ -1062,10 +1102,16 @@ wsBroker = attachWsBroker({
   getLocalWsUrl: () => `ws://${getLocalIpAddress()}:${PORT}/ws/firmware`,
 });
 
-server.listen(PORT, '0.0.0.0', () => {
-  const localIp = getLocalIpAddress();
-  console.log(`[LumbungSense API] Berjalan di http://localhost:${PORT} (LAN: http://${localIp}:${PORT})`);
-  console.log(`[LumbungSense WS]  Broker firmware siap di ws://${localIp}:${PORT}/ws/firmware`);
-  const initialDb = loadDb();
-  mqttBridge.syncConfig(initialDb.config);
-});
+initDb()
+  .then((initialDb) => {
+    server.listen(PORT, '0.0.0.0', () => {
+      const localIp = getLocalIpAddress();
+      console.log(`[LumbungSense API] Berjalan di http://localhost:${PORT} (LAN: http://${localIp}:${PORT})`);
+      console.log(`[LumbungSense WS]  Broker firmware siap di ws://${localIp}:${PORT}/ws/firmware`);
+      mqttBridge.syncConfig(initialDb.config);
+    });
+  })
+  .catch((err) => {
+    console.error('[LumbungSense] Gagal menginisialisasi database:', err);
+    process.exit(1);
+  });

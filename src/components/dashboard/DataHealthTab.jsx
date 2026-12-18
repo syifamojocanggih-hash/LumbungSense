@@ -84,7 +84,7 @@ export default function DataHealthTab({
               </div>
             </div>
             <p className="mt-1.5 text-xs text-[#555852]">
-              Persentase sampel valid terhadap total baris masuk pada periode pemantauan.
+              Interval pencatatan sensor: 1 kali per {(metrics.sampleIntervalSec || 60) >= 60 ? `${Math.round((metrics.sampleIntervalSec || 60) / 60)} menit` : `${metrics.sampleIntervalSec} detik`} (target {(metrics.expected48hSamples || 2880).toLocaleString('id-ID')} sampel / 48 jam).
             </p>
 
             <div className="mt-4 h-2.5 w-full overflow-hidden rounded-full bg-[#F5F2EB]">

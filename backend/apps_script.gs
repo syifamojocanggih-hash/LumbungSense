@@ -41,9 +41,10 @@ function doGet(e) {
     var limit = Math.min(Number(params.limit || 200), 1000);
     return jsonOutput({
       ok: true,
+      adm4: BMKG_ADM4_CODE,
       log: readSheetRows_(ss.getSheetByName('log'), limit),
       bmkg: readSheetRows_(ss.getSheetByName('bmkg'), 20),
-      aksi: readSheetRows_(ss.getSheetByName('aksi'), 100),
+      aksi: readSheetRows_(ss.getSheetByName('aksi'), 200),
     });
   }
 
