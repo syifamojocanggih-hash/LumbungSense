@@ -6,8 +6,8 @@ Sistem AIoT pemantauan mikro-iklim (suhu dan kelembapan relatif / RH) untuk dua 
 
 ## Fitur Utama
 
-- **Pemantauan Real-Time & Interval 30 Detik:**
-  - Sensor mengambil dan mengirim data setiap **30 detik** dengan target **5.760 sampel** selama 48 jam (ambang kelengkapan Target T4 $\ge 90\%$).
+- **Pemantauan Real-Time & Interval 1 Menit:**
+  - Sensor mengambil dan mengirim data setiap **1 menit sekali (`60 detik`)** dengan target **60 sampel** selama **1 jam** (dapat disesuaikan hingga 48+ jam lewat menu Pengaturan, ambang kelengkapan Target T4 $\ge 90\%$).
   - Mendukung komunikasi **HTTP GET** (`/api/log`), **WebSocket Broker 2 arah** (`ws://<IP-Laptop>:3010/ws/firmware`), **MQTT EMQX / Mosquitto** (`backend/mqttBridge.js`), dan **Google Sheets** (`backend/apps_script.gs`).
 - **Database MySQL Laragon (`lumbungsense`):**
   - Seluruh data tersimpan langsung di **MySQL Laragon** (`127.0.0.1:3306`, database `lumbungsense`), siap diakses lewat **phpMyAdmin** atau **HeidiSQL** (dengan *fallback* otomatis ke SQLite lokal jika MySQL tidak aktif).
@@ -64,8 +64,8 @@ Skema lengkap tersedia di [database/schema.sql](database/schema.sql) dengan 7 ta
 | :--- | :--- |
 | `users` | Data akun petugas pemantauan |
 | `sessions` | Token sesi autentikasi aktif |
-| `config_meta` | Konfigurasi (`rhAmbang`, `deltaMin`, `sampleIntervalSec=30`, `adm4`, jalur komunikasi, MQTT) |
-| `sensor_logs` | Telemetri sensor tiap 30 detik (`timestamp`, `suhu_A`, `rh_A`, `suhu_B`, `rh_B`, `status_LED`, `RSSI`, `uptime`) |
+| `config_meta` | Konfigurasi (`rhAmbang`, `deltaMin`, `sampleIntervalSec=60`, `experimentHours=1`, `adm4`, jalur komunikasi, MQTT) |
+| `sensor_logs` | Telemetri sensor tiap 1 menit (`timestamp`, `suhu_A`, `rh_A`, `suhu_B`, `rh_B`, `status_LED`, `RSSI`, `uptime`) |
 | `actions` | Riwayat buka/tutup wadah (manual petugas & saran otomatis sistem) |
 | `incidents` | Catatan gangguan lapangan (listrik/WiFi) |
 | `bmkg_cache` | Cache prakiraan cuaca BMKG + slot 3-jam terakhir |

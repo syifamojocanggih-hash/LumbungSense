@@ -5,7 +5,7 @@ Dokumentasi komponen backend untuk sistem AIoT **LumbungSense**:
 1. **`db.js`** — Lapisan persistensi utama ke **MySQL Laragon** (`127.0.0.1:3306`, database `lumbungsense`, skema di `../database/schema.sql`), dilengkapi migrasi otomatis dari data lama (`lumbungsense.db` / `db.json`) serta *fallback* otomatis ke SQLite lokal jika MySQL sedang mati.
 2. **`server.js`** — Server HTTP + API (`http://localhost:3010`) yang menangani:
    - Autentikasi petugas (`POST /api/auth/register`, `POST /api/auth/login`, `POST /api/auth/demo`, `GET /api/auth/me`)
-   - Ingest telemetri interval **30 detik (`sampleIntervalSec: 30`)** melalui `GET /api/log`, **WebSocket Broker**, maupun **MQTT EMQX**
+   - Ingest telemetri interval **1 menit sekali (`sampleIntervalSec: 60`)** dengan durasi uji default **1 jam (`experimentHours: 1`)** melalui `GET /api/log`, **WebSocket Broker**, maupun **MQTT EMQX**
    - Logika terpusat keputusan **`BUKA / TUTUP`** & pencatatan transisi otomatis ke tabel `actions`
    - Konversi koordinat lokasi ke kode wilayah BMKG `adm4` (`POST /api/location/resolve`) & cache prakiraan BMKG 3 jam (`GET /api/bmkg`)
    - Sinkronisasi penuh 2 arah Google Sheets (`POST /api/sync/apps-script` untuk `log`, `bmkg`, `aksi`, serta push aksi manual `?mode=aksi`)

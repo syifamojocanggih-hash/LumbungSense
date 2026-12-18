@@ -92,7 +92,14 @@ function formatShortTime(ts) {
   return timeMatch ? timeMatch[1] : String(ts).slice(0, 10);
 }
 
-export function computeMetrics(rows, totalRows, rhAmbang, actionLogs, sampleIntervalSec = 30) {
+export function computeMetrics(
+  rows,
+  totalRows,
+  rhAmbang,
+  actionLogs,
+  sampleIntervalSec = 60,
+  experimentHours = 1
+) {
   if (!rows || rows.length === 0) return null;
 
   const avgRhA = (rows.reduce((s, r) => s + r.rhA, 0) / rows.length).toFixed(1);
@@ -102,7 +109,9 @@ export function computeMetrics(rows, totalRows, rhAmbang, actionLogs, sampleInte
   const validPct = ((rows.length / Math.max(totalRows, rows.length)) * 100).toFixed(1);
 
   let intervalGapCount = 0;
-  const maxStepMs = Math.max(60000, Number(sampleIntervalSec || 30) * 2 * 1000);
+  const interval = Math.max(10, Number(sampleIntervalSec || 60));
+  const hours = Math.max(1, Number(experimentHours || 1));
+  const maxStepMs = Math.max(60000, interval * 2 * 1000);
   for (let i = 1; i < rows.length; i++) {
     const prevMs = Date.parse(rows[i - 1].rawTimestamp || '');
     const currMs = Date.parse(rows[i].rawTimestamp || '');
@@ -123,8 +132,9 @@ export function computeMetrics(rows, totalRows, rhAmbang, actionLogs, sampleInte
     validCount: rows.length,
     totalRows: Math.max(totalRows, rows.length),
     gapCount: Math.max(0, totalRows - rows.length) + intervalGapCount,
-    sampleIntervalSec: Number(sampleIntervalSec || 30),
-    expected48hSamples: Math.round((48 * 3600) / Math.max(10, Number(sampleIntervalSec || 30))),
+    sampleIntervalSec: interval,
+    experimentHours: hours,
+    expectedSamples: Math.round((hours * 3600) / interval),
     ventCountA: aksiA.filter((a) => a.aksi === 'BUKA').length,
     ventCountB: aksiB.filter((a) => a.aksi === 'BUKA').length,
   };

@@ -192,7 +192,8 @@ export default function DashboardView({ user, onLogout, locationState, onDetectL
 
   const [rhAmbang, setRhAmbang] = useState(70);
   const [deltaMin, setDeltaMin] = useState(4);
-  const [sampleIntervalSec, setSampleIntervalSec] = useState(30);
+  const [sampleIntervalSec, setSampleIntervalSec] = useState(60);
+  const [experimentHours, setExperimentHours] = useState(1);
   const [dbInfo, setDbInfo] = useState(null);
   const [deviceStatus, setDeviceStatus] = useState(null);
   const [adm4, setAdm4] = useState('');
@@ -213,7 +214,6 @@ export default function DashboardView({ user, onLogout, locationState, onDetectL
   const [copiedUrl, setCopiedUrl] = useState(false);
   const [copiedWsUrl, setCopiedWsUrl] = useState(false);
   const [savedNotice, setSavedNotice] = useState('');
-  const [commandBusy, setCommandBusy] = useState(false);
 
   const [actionLogs, setActionLogs] = useState([]);
   const [incidents, setIncidents] = useState([]);
@@ -225,7 +225,8 @@ export default function DashboardView({ user, onLogout, locationState, onDetectL
     if (data.config) {
       setRhAmbang(data.config.rhAmbang ?? 70);
       setDeltaMin(data.config.deltaMin ?? 4);
-      setSampleIntervalSec(data.config.sampleIntervalSec ?? 30);
+      setSampleIntervalSec(data.config.sampleIntervalSec ?? 60);
+      setExperimentHours(data.config.experimentHours ?? 1);
       setAdm4(data.config.adm4 ?? '');
       setLocationLabel(data.config.locationLabel ?? data.bmkg?.locationLabel ?? '');
       setBmkgEndpoint(
@@ -442,31 +443,6 @@ export default function DashboardView({ user, onLogout, locationState, onDetectL
     }
   };
 
-  const handleEmergencyCommand = async (wadah, command) => {
-    if (command === 'OPEN') {
-      const confirmed = window.confirm(
-        `Buka servo Lumbung ${wadah} sekarang? Pastikan tindakan ini aman untuk kondisi gudang.`
-      );
-      if (!confirmed) return;
-    }
-
-    setDataError('');
-    setCommandBusy(true);
-    try {
-      const res = await apiClient.deviceCommand(wadah, command);
-      if (res.decision) setBackendDecision(res.decision);
-      if (res.entry) setActionLogs((prev) => [res.entry, ...prev]);
-      setSavedNotice(command === 'OPEN'
-        ? `Perintah BUKA DARURAT Lumbung ${wadah} terkirim ke ESP8266.`
-        : `Perintah TUTUP Lumbung ${wadah} terkirim ke ESP8266.`);
-      setTimeout(() => setSavedNotice(''), 3500);
-    } catch (err) {
-      setDataError(err.message);
-    } finally {
-      setCommandBusy(false);
-    }
-  };
-
   const handleExportActionsCsv = () => {
     const header = 'timestamp_aksi,wadah,tindakan,petugas_jaga,catatan_gangguan';
     const body = actionLogs
@@ -491,6 +467,7 @@ export default function DashboardView({ user, onLogout, locationState, onDetectL
         rhAmbang,
         deltaMin,
         sampleIntervalSec,
+        experimentHours,
         adm4,
         connectionMode,
         appsScriptUrl: webhookUrl,
@@ -564,7 +541,7 @@ export default function DashboardView({ user, onLogout, locationState, onDetectL
 
   const rows = dataset.rows;
   const latest = rows[rows.length - 1];
-  const metrics = computeMetrics(rows, dataset.totalRows, rhAmbang, actionLogs, sampleIntervalSec);
+  const metrics = computeMetrics(rows, dataset.totalRows, rhAmbang, actionLogs, sampleIntervalSec, experimentHours);
   const initial = user?.name ? user.name.slice(0, 1).toUpperCase() : 'P';
 
   const bmkg = bmkgState.data;
@@ -877,51 +854,6 @@ export default function DashboardView({ user, onLogout, locationState, onDetectL
                     </div>
                   );
                 })()}
-
-                <section
-                  aria-label="Kontrol servo darurat"
-                  className="rounded-3xl border border-[#E8C98E] bg-[#FFF9EE] p-5 shadow-[0_1px_3px_rgba(22,24,21,0.03)] sm:p-6"
-                >
-                  <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
-                    <div>
-                      <h2 className="text-sm font-extrabold text-[#161815]">Kontrol servo darurat</h2>
-                      <p className="mt-1 text-xs text-[#555852]">
-                        Setiap tombol hanya mengendalikan servo lumbung yang dipilih. Buka darurat menjadi override sampai ditutup kembali.
-                      </p>
-                    </div>
-                    <span className="rounded-full bg-white px-3 py-1 text-[11px] font-bold text-[#9A630A]">
-                      MQTT: {mqttStatus?.state === 'connected' ? 'Terhubung' : 'Belum terhubung'}
-                    </span>
-                  </div>
-                  <div className="mt-4 grid gap-3 sm:grid-cols-2">
-                    {['A', 'B'].map((wadah) => (
-                      <div key={wadah} className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#E8C98E]/80 bg-white p-4">
-                        <div>
-                          <p className="text-xs font-bold text-[#161815]">Lumbung {wadah}</p>
-                          <p className="mt-1 text-[11px] text-[#8A867C]">Servo {wadah === 'A' ? 'D1 / GPIO5' : 'D6 / GPIO12'}</p>
-                        </div>
-                        <div className="flex flex-wrap gap-2">
-                          <button
-                            type="button"
-                            onClick={() => handleEmergencyCommand(wadah, 'OPEN')}
-                            disabled={commandBusy}
-                            className="min-h-[38px] cursor-pointer rounded-full border border-[#C05621] bg-[#FFF5F0] px-3.5 text-[11px] font-bold text-[#C05621] transition-colors hover:bg-[#FDE7DD] disabled:cursor-not-allowed disabled:opacity-60"
-                          >
-                            {commandBusy ? 'Mengirim...' : `BUKA ${wadah}`}
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => handleEmergencyCommand(wadah, 'CLOSE')}
-                            disabled={commandBusy}
-                            className="min-h-[38px] cursor-pointer rounded-full border border-[#D4CEC0] bg-white px-3.5 text-[11px] font-bold text-[#161815] transition-colors hover:border-[#161815] disabled:cursor-not-allowed disabled:opacity-60"
-                          >
-                            TUTUP {wadah}
-                          </button>
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-                </section>
 
                 {/* 4 Kartu Metrik Utama (KPI Cards) */}
                 <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
@@ -1385,7 +1317,7 @@ export default function DashboardView({ user, onLogout, locationState, onDetectL
                 )}
               </div>
 
-              <div className="grid gap-5 sm:grid-cols-3">
+              <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-4">
                 <div>
                   <label htmlFor="cfg-rh" className="block text-xs font-semibold text-[#343631]">
                     Ambang Batas RH (%)
@@ -1428,7 +1360,21 @@ export default function DashboardView({ user, onLogout, locationState, onDetectL
                     className="mt-1.5 min-h-[42px] w-full rounded-xl border border-[#E5E0D5] bg-[#FBF9F5] px-4 text-sm font-semibold text-[#161815] tabular-nums focus:border-[#C58315] focus:bg-white focus:outline-none"
                   />
                 </div>
-                <div className="sm:col-span-3">
+                <div>
+                  <label htmlFor="cfg-hours" className="block text-xs font-semibold text-[#343631]">
+                    Durasi Uji (jam)
+                  </label>
+                  <input
+                    id="cfg-hours"
+                    type="number"
+                    min={1}
+                    max={72}
+                    value={experimentHours}
+                    onChange={(e) => setExperimentHours(Number(e.target.value))}
+                    className="mt-1.5 min-h-[42px] w-full rounded-xl border border-[#E5E0D5] bg-[#FBF9F5] px-4 text-sm font-semibold text-[#161815] tabular-nums focus:border-[#C58315] focus:bg-white focus:outline-none"
+                  />
+                </div>
+                <div className="col-span-full">
                   <label htmlFor="cfg-adm4" className="block text-xs font-semibold text-[#343631]">
                     Kode Wilayah BMKG (adm4) &amp; Lokasi Saat Ini
                   </label>
@@ -1475,7 +1421,7 @@ export default function DashboardView({ user, onLogout, locationState, onDetectL
                     </p>
                   )}
                 </div>
-                <div className="sm:col-span-3">
+                <div className="col-span-full">
                   <p className="text-xs font-semibold text-[#343631]">
                     Jalur Komunikasi NodeMCU
                   </p>
@@ -1535,7 +1481,7 @@ export default function DashboardView({ user, onLogout, locationState, onDetectL
                 </div>
 
                 {connectionMode === 'local' && (
-                  <div className="sm:col-span-3 space-y-3 rounded-xl border border-[#E5E0D5] bg-[#FBF9F5] p-4">
+                  <div className="col-span-full space-y-3 rounded-xl border border-[#E5E0D5] bg-[#FBF9F5] p-4">
                     <div>
                       <label htmlFor="cfg-local-url" className="block text-xs font-semibold text-[#343631]">
                         Alamat Ingest HTTP NodeMCU Lokal
@@ -1588,7 +1534,7 @@ export default function DashboardView({ user, onLogout, locationState, onDetectL
                 )}
 
                 {connectionMode === 'mqtt' && (
-                  <div className="sm:col-span-3 space-y-4 rounded-xl border border-[#E5E0D5] bg-[#FBF9F5] p-4">
+                  <div className="col-span-full space-y-4 rounded-xl border border-[#E5E0D5] bg-[#FBF9F5] p-4">
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <div className="flex flex-wrap items-center gap-2">
                         <span className="text-xs font-bold text-[#161815]">Konfigurasi Broker EMQX / MQTT</span>
@@ -1716,7 +1662,7 @@ export default function DashboardView({ user, onLogout, locationState, onDetectL
                 )}
 
                 {connectionMode === 'apps_script' && (
-                  <div className="sm:col-span-3">
+                  <div className="col-span-full">
                     <label htmlFor="cfg-url" className="block text-xs font-semibold text-[#343631]">
                       URL Endpoint Google Apps Script (Opsional)
                     </label>

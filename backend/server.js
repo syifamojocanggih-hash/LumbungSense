@@ -365,7 +365,8 @@ function evaluateDecision(db, { recordTransition = false } = {}) {
       rhB: latest ? Number(latest.rh_B) : null,
       rhAmbang,
       deltaMin,
-      sampleIntervalSec: Number(db.config.sampleIntervalSec || 30),
+      sampleIntervalSec: Number(db.config.sampleIntervalSec || 60),
+      experimentHours: Number(db.config.experimentHours || 1),
       manualOverride: true,
       evaluatedAt: new Date().toISOString(),
     };
@@ -428,7 +429,8 @@ function evaluateDecision(db, { recordTransition = false } = {}) {
     wadah: 'B',
     servoOpen: status === 'BUKA',
     command: status === 'BUKA' ? 'OPEN' : 'CLOSE',
-    sampleIntervalSec: Number(db.config.sampleIntervalSec || 30),
+    sampleIntervalSec: Number(db.config.sampleIntervalSec || 60),
+    experimentHours: Number(db.config.experimentHours || 1),
     evaluatedAt: new Date().toISOString(),
   };
 }
@@ -1068,7 +1070,8 @@ const server = http.createServer(async (req, res) => {
         rhB: Number.isFinite(Number(latest.rh_B)) ? Number(latest.rh_B) : null,
         rhAmbang: db.config.rhAmbang,
         deltaMin: db.config.deltaMin,
-        sampleIntervalSec: Number(db.config.sampleIntervalSec || 30),
+        sampleIntervalSec: Number(db.config.sampleIntervalSec || 60),
+      experimentHours: Number(db.config.experimentHours || 1),
         manualOverride: command === 'OPEN',
         evaluatedAt: new Date().toISOString(),
       };
@@ -1178,7 +1181,8 @@ const server = http.createServer(async (req, res) => {
         ...db.config,
         rhAmbang: Number(body.rhAmbang ?? db.config.rhAmbang),
         deltaMin: Number(body.deltaMin ?? db.config.deltaMin),
-        sampleIntervalSec: Math.max(10, Math.min(600, Number(body.sampleIntervalSec ?? db.config.sampleIntervalSec ?? 30))),
+        sampleIntervalSec: Math.max(10, Math.min(600, Number(body.sampleIntervalSec ?? db.config.sampleIntervalSec ?? 60))),
+        experimentHours: Math.max(1, Math.min(72, Number(body.experimentHours ?? db.config.experimentHours ?? 1))),
         adm4: String(body.adm4 ?? db.config.adm4).trim(),
         connectionMode: nextMode,
         appsScriptUrl: String(body.appsScriptUrl ?? db.config.appsScriptUrl).trim(),
