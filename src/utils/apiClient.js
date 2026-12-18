@@ -55,6 +55,8 @@ export const apiClient = {
     request('/api/aksi', { method: 'POST', body: JSON.stringify(payload) }),
   addIncident: (keterangan) =>
     request('/api/incidents', { method: 'POST', body: JSON.stringify({ keterangan }) }),
+  deviceCommand: (wadah, command) =>
+    request('/api/device/command', { method: 'POST', body: JSON.stringify({ wadah, command }) }),
   saveConfig: (config) =>
     request('/api/config', { method: 'PUT', body: JSON.stringify(config) }),
   testMqtt: () => request('/api/mqtt/test', { method: 'POST' }),
