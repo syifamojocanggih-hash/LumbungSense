@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url';
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const DATA_DIR = path.join(__dirname, 'data');
 const DB_PATH = path.join(DATA_DIR, 'db.json');
-const PORT = Number(process.env.PORT || 3001);
+const PORT = Number(process.env.PORT || 3010);
 const BMKG_TTL_MS = 3 * 60 * 60 * 1000; // 3 jam
 
 const DEFAULT_DB = {

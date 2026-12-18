@@ -19,7 +19,7 @@ const NAV_ITEMS = [
 ];
 
 function SidebarIcon({ id }) {
-  const cls = 'h-4 w-4 shrink-0';
+  const cls = 'h-5 w-5 shrink-0';
   switch (id) {
     case 'live':
       return (
@@ -181,8 +181,6 @@ export default function DashboardView({ user, onLogout, locationState, onDetectL
   const [webhookUrl, setWebhookUrl] = useState('');
   const [localIngestUrl, setLocalIngestUrl] = useState('');
   const [backendDecision, setBackendDecision] = useState(null);
-  const [autoRefresh, setAutoRefresh] = useState(true);
-  const [lastRefreshedAt, setLastRefreshedAt] = useState('');
   const [copiedUrl, setCopiedUrl] = useState(false);
   const [savedNotice, setSavedNotice] = useState('');
 
@@ -231,13 +229,6 @@ export default function DashboardView({ user, onLogout, locationState, onDetectL
     if (data.bmkgError) {
       setBmkgState((prev) => ({ ...prev, status: 'error', error: data.bmkgError }));
     }
-    setLastRefreshedAt(
-      new Date().toLocaleTimeString('id-ID', {
-        hour: '2-digit',
-        minute: '2-digit',
-        second: '2-digit',
-      })
-    );
   };
 
   const loadDashboardFromBackend = async ({ silent = false, syncCloud = false } = {}) => {
@@ -275,12 +266,11 @@ export default function DashboardView({ user, onLogout, locationState, onDetectL
   }, [locationState]);
 
   useEffect(() => {
-    if (!autoRefresh) return undefined;
     const timer = setInterval(() => {
       loadDashboardFromBackend({ silent: true, syncCloud: true });
     }, 30000);
     return () => clearInterval(timer);
-  }, [autoRefresh, connectionMode, webhookUrl]);
+  }, [connectionMode, webhookUrl]);
 
   useEffect(() => {
     const onDocClick = (e) => {
@@ -483,21 +473,19 @@ export default function DashboardView({ user, onLogout, locationState, onDetectL
       {/* Sidebar Desktop (5 Menu) */}
       <aside
         aria-label="Navigasi dashboard"
-        className="hidden shrink-0 flex-col justify-between border-r border-[#2A2C27] bg-[#161815] text-white md:sticky md:top-0 md:flex md:h-screen md:w-60"
+        className="hidden shrink-0 flex-col justify-between border-r border-[#E5E0D5] bg-[#FBF9F5] p-5 text-[#161815] shadow-[2px_0_10px_rgba(22,24,21,0.04)] md:sticky md:top-0 md:flex md:h-screen md:w-64"
       >
-        <div className="flex h-full flex-col">
-          <div className="flex h-16 shrink-0 items-center border-b border-white/10 px-5">
-            <div className="flex items-center gap-2.5">
-              <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-[#C58315] text-xs font-black text-white">
-                LS
-              </span>
-              <span className="text-base font-extrabold tracking-tight text-white">
-                LumbungSense
-              </span>
-            </div>
+        <div className="space-y-6">
+          <div className="flex items-center gap-2.5 px-2">
+            <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-[#C58315] text-xs font-black text-white">
+              LS
+            </span>
+            <span className="text-lg font-extrabold tracking-tight text-[#161815]">
+              LumbungSense
+            </span>
           </div>
 
-          <nav className="space-y-1.5 p-3.5" aria-label="Menu utama dashboard">
+          <nav className="space-y-1.5" aria-label="Menu utama dashboard">
             {NAV_ITEMS.map((item) => {
               const isActive = activeTab === item.id;
               return (
@@ -505,33 +493,35 @@ export default function DashboardView({ user, onLogout, locationState, onDetectL
                   key={item.id}
                   type="button"
                   onClick={() => setActiveTab(item.id)}
-                  className={`flex min-h-[44px] w-full items-center justify-between rounded-xl px-3.5 py-2.5 text-sm font-semibold transition-all ${
+                  className={`flex w-full items-center gap-3 rounded-xl px-3.5 py-3 text-left text-xs transition-all duration-200 ${
                     isActive
-                      ? 'border border-white/15 bg-white/12 text-white'
-                      : 'text-[#E5E0D5]/75 hover:bg-white/6 hover:text-white'
+                      ? 'border border-[#DFC99E] bg-[#F3E9D6] font-extrabold text-[#161815] shadow-xs'
+                      : 'border border-transparent font-semibold text-[#555852] hover:bg-[#F5F2EB] hover:text-[#161815]'
                   }`}
                 >
-                  <span className="flex items-center gap-3">
+                  <span className={isActive ? 'text-[#161815]' : 'text-[#555852]'}>
                     <SidebarIcon id={item.id} />
-                    <span>{item.label}</span>
                   </span>
-                  {isActive && <span aria-hidden="true" className="h-2 w-2 rounded-full bg-[#C58315]" />}
+                  <span>{item.label}</span>
                 </button>
               );
             })}
           </nav>
+        </div>
 
-          <div className="flex-1" />
-
-          <div className="border-t border-white/10 p-3.5">
-            <button
-              type="button"
-              onClick={onLogout}
-              className="flex min-h-[42px] w-full items-center justify-center rounded-xl bg-white/8 px-3 text-xs font-bold text-red-300 transition-colors hover:bg-red-950/60 hover:text-red-200"
-            >
-              Keluar dari Sesi
-            </button>
-          </div>
+        <div className="border-t border-[#E5E0D5] pt-4">
+          <button
+            type="button"
+            onClick={onLogout}
+            className="flex w-full items-center gap-2 rounded-xl px-3 py-2.5 text-xs font-bold text-[#555852] transition-colors hover:bg-[#F5F2EB] hover:text-red-700"
+          >
+            <svg className="h-4 w-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+              <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4" />
+              <polyline points="16 17 21 12 16 7" />
+              <line x1="21" y1="12" x2="9" y2="12" />
+            </svg>
+            <span>Keluar dari Sesi</span>
+          </button>
         </div>
       </aside>
 
@@ -540,47 +530,9 @@ export default function DashboardView({ user, onLogout, locationState, onDetectL
         <header className="sticky top-0 z-20 flex h-16 items-center justify-between border-b border-[#E5E0D5] bg-[#FBF9F5]/95 px-4 backdrop-blur-md sm:px-6 lg:px-7">
           <div className="flex items-center gap-2.5">
             <span className="text-base font-black text-[#161815] md:hidden">LumbungSense.</span>
-            <span
-              className={`rounded-full px-3 py-1 text-[11px] font-bold ${
-                dataset.isSample
-                  ? 'bg-[#FFF9EE] text-[#C58315]'
-                  : 'bg-emerald-50 text-emerald-700'
-              }`}
-            >
-              {dataset.sourceLabel}
-            </span>
-            <span className="hidden rounded-full bg-[#F5F2EB] px-3 py-1 text-[11px] font-bold text-[#555852] lg:inline-flex">
-              Jalur: {connectionMode === 'apps_script' ? 'Google Sheets' : 'Backend Lokal'}
-            </span>
           </div>
 
-          <div className="flex items-center gap-2">
-            <button
-              type="button"
-              onClick={() => setAutoRefresh((prev) => !prev)}
-              aria-pressed={autoRefresh}
-              title={lastRefreshedAt ? `Pembaruan terakhir: ${lastRefreshedAt}` : 'Auto-refresh tiap 30 detik'}
-              className={`hidden min-h-[38px] items-center gap-1.5 rounded-full border px-3.5 text-xs font-bold transition-colors sm:inline-flex ${
-                autoRefresh
-                  ? 'border-[#C58315] bg-[#FFF9EE] text-[#161815]'
-                  : 'border-[#D4CEC0] bg-white text-[#555852]'
-              }`}
-            >
-              <span
-                aria-hidden="true"
-                className={`h-2 w-2 rounded-full ${
-                  autoRefresh ? 'bg-[#C58315]' : 'bg-[#D4CEC0]'
-                }`}
-              />
-              Auto 30d
-            </button>
-            <button
-              type="button"
-              onClick={() => loadDashboardFromBackend({ syncCloud: true })}
-              className="hidden min-h-[38px] items-center rounded-full border border-[#D4CEC0] bg-white px-3.5 text-xs font-bold text-[#161815] hover:border-[#161815] sm:inline-flex"
-            >
-              Segarkan
-            </button>
+          <div className="flex items-center gap-2.5">
             <input
               ref={fileInputRef}
               type="file"
@@ -1077,7 +1029,7 @@ export default function DashboardView({ user, onLogout, locationState, onDetectL
                         Backend Lokal (WiFi Satu Jaringan)
                       </p>
                       <p className="mt-1 text-[11px] text-[#555852]">
-                        NodeMCU kirim langsung ke laptop melalui port 3001 dan langsung menerima keputusan LED.
+                        NodeMCU kirim langsung ke laptop melalui port 3010 dan langsung menerima keputusan LED.
                       </p>
                     </button>
                     <button
@@ -1109,7 +1061,7 @@ export default function DashboardView({ user, onLogout, locationState, onDetectL
                         id="cfg-local-url"
                         type="text"
                         readOnly
-                        value={localIngestUrl || 'http://localhost:3001/api/log'}
+                        value={localIngestUrl || 'http://localhost:3010/api/log'}
                         className="font-mono-tech min-h-[44px] w-full rounded-2xl border border-[#E5E0D5] bg-[#F5F2EB] px-4 text-xs font-semibold text-[#161815]"
                       />
                       <button

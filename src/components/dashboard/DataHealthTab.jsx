@@ -30,23 +30,49 @@ export default function DataHealthTab({
     setIncidentText('');
   };
 
+  const handleExportRawCsv = () => {
+    const header = 'timestamp,suhu_A,rh_A,suhu_B,rh_B,status_LED,RSSI,uptime';
+    const body = rows
+      .map(
+        (r) =>
+          `"${r.rawTimestamp || r.waktu}",${r.suhuA},${r.rhA},${r.suhuB},${r.rhB},${r.ledOn ? 1 : 0},${r.rssi ?? ''},${r.uptimeSec ?? ''}`
+      )
+      .join('\n');
+    const blob = new Blob([`${header}\n${body}`], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = 'raw_log_48h.csv';
+    link.click();
+    URL.revokeObjectURL(url);
+  };
+
   return (
     <section aria-label="Kesehatan data dan prakiraan BMKG" className="space-y-6">
       <div className="grid gap-6 lg:grid-cols-12">
         {/* Kesehatan Data T4 */}
         <article className="flex flex-col justify-between rounded-3xl border border-[#E5E0D5] bg-white p-6 shadow-xs lg:col-span-6">
           <div>
-            <div className="flex items-center justify-between">
+            <div className="flex flex-wrap items-center justify-between gap-2">
               <h1 className="text-lg font-black text-[#161815]">Kesehatan Data (Target T4)</h1>
-              <span
-                className={`rounded-full px-3 py-1 text-xs font-bold ${
-                  Number(metrics.validPct) >= 90
-                    ? 'bg-emerald-50 text-emerald-700'
-                    : 'bg-[#FFF5F0] text-[#C05621]'
-                }`}
-              >
-                {metrics.validPct}% (Target 90%+)
-              </span>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={handleExportRawCsv}
+                  className="rounded-full border border-[#D4CEC0] bg-white px-3 py-1 text-[11px] font-bold text-[#161815] hover:bg-[#F5F2EB]"
+                >
+                  Unduh CSV Colab
+                </button>
+                <span
+                  className={`rounded-full px-3 py-1 text-xs font-bold ${
+                    Number(metrics.validPct) >= 90
+                      ? 'bg-emerald-50 text-emerald-700'
+                      : 'bg-[#FFF5F0] text-[#C05621]'
+                  }`}
+                >
+                  {metrics.validPct}% (Target 90%+)
+                </span>
+              </div>
             </div>
             <p className="mt-1 text-xs text-[#555852]">
               Persentase sampel valid terhadap total baris masuk pada periode pemantauan.
