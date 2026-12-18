@@ -179,9 +179,18 @@ export default function DashboardView({ user, onLogout, locationState, onDetectL
   const [bmkgEndpoint, setBmkgEndpoint] = useState('');
   const [connectionMode, setConnectionMode] = useState('local');
   const [webhookUrl, setWebhookUrl] = useState('');
+  const [mqttBrokerUrl, setMqttBrokerUrl] = useState('mqtt://broker.emqx.io:1883');
+  const [mqttTelemetryTopic, setMqttTelemetryTopic] = useState('lumbungsense/telemetry');
+  const [mqttDecisionTopic, setMqttDecisionTopic] = useState('lumbungsense/decision');
+  const [mqttUsername, setMqttUsername] = useState('');
+  const [mqttPassword, setMqttPassword] = useState('');
+  const [mqttStatus, setMqttStatus] = useState(null);
+  const [mqttTesting, setMqttTesting] = useState(false);
+  const [wsStatus, setWsStatus] = useState(null);
   const [localIngestUrl, setLocalIngestUrl] = useState('');
   const [backendDecision, setBackendDecision] = useState(null);
   const [copiedUrl, setCopiedUrl] = useState(false);
+  const [copiedWsUrl, setCopiedWsUrl] = useState(false);
   const [savedNotice, setSavedNotice] = useState('');
 
   const [actionLogs, setActionLogs] = useState([]);
@@ -205,6 +214,17 @@ export default function DashboardView({ user, onLogout, locationState, onDetectL
       );
       setConnectionMode(data.config.connectionMode || 'local');
       setWebhookUrl(data.config.appsScriptUrl ?? '');
+      setMqttBrokerUrl(data.config.mqttBrokerUrl || 'mqtt://broker.emqx.io:1883');
+      setMqttTelemetryTopic(data.config.mqttTelemetryTopic || 'lumbungsense/telemetry');
+      setMqttDecisionTopic(data.config.mqttDecisionTopic || 'lumbungsense/decision');
+      setMqttUsername(data.config.mqttUsername ?? '');
+      setMqttPassword(data.config.mqttPassword ?? '');
+    }
+    if (data.mqttStatus) {
+      setMqttStatus(data.mqttStatus);
+    }
+    if (data.wsStatus) {
+      setWsStatus(data.wsStatus);
     }
     if (data.localIngestUrl) {
       setLocalIngestUrl(data.localIngestUrl);
@@ -271,6 +291,40 @@ export default function DashboardView({ user, onLogout, locationState, onDetectL
     }, 30000);
     return () => clearInterval(timer);
   }, [connectionMode, webhookUrl]);
+
+  useEffect(() => {
+    let closed = false;
+    let socket = null;
+    let retryTimer = null;
+
+    const connectWs = () => {
+      if (closed) return;
+      const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+      socket = new WebSocket(`${proto}//${window.location.host}/ws/dashboard`);
+      socket.onmessage = (event) => {
+        try {
+          const msg = JSON.parse(event.data);
+          if (msg?.type === 'telemetry_update') {
+            loadDashboardFromBackend({ silent: true });
+          }
+        } catch {
+          // abaikan payload non-JSON
+        }
+      };
+      socket.onclose = () => {
+        if (!closed) {
+          retryTimer = setTimeout(connectWs, 4000);
+        }
+      };
+    };
+
+    connectWs();
+    return () => {
+      closed = true;
+      if (retryTimer) clearTimeout(retryTimer);
+      if (socket) socket.close();
+    };
+  }, []);
 
   useEffect(() => {
     const onDocClick = (e) => {
@@ -409,13 +463,49 @@ export default function DashboardView({ user, onLogout, locationState, onDetectL
         adm4,
         connectionMode,
         appsScriptUrl: webhookUrl,
+        mqttBrokerUrl,
+        mqttTelemetryTopic,
+        mqttDecisionTopic,
+        mqttUsername,
+        mqttPassword,
       });
       if (res.decision) setBackendDecision(res.decision);
       if (res.bmkg) setBmkgState({ status: 'ready', data: res.bmkg, error: '' });
+      if (res.mqttStatus) setMqttStatus(res.mqttStatus);
+      if (res.wsStatus) setWsStatus(res.wsStatus);
       setSavedNotice('Konfigurasi disimpan ke backend.');
       setTimeout(() => setSavedNotice(''), 2500);
     } catch (err) {
       setDataError(err.message);
+    }
+  };
+
+  const handleTestMqtt = async () => {
+    setDataError('');
+    setMqttTesting(true);
+    try {
+      await apiClient.saveConfig({
+        rhAmbang,
+        deltaMin,
+        adm4,
+        connectionMode: 'mqtt',
+        appsScriptUrl: webhookUrl,
+        mqttBrokerUrl,
+        mqttTelemetryTopic,
+        mqttDecisionTopic,
+        mqttUsername,
+        mqttPassword,
+      });
+      await new Promise((r) => setTimeout(r, 800));
+      const res = await apiClient.testMqtt();
+      if (res.mqttStatus) setMqttStatus(res.mqttStatus);
+      await loadDashboardFromBackend({ silent: true });
+      setSavedNotice('Uji kirim MQTT berhasil melalui broker.');
+      setTimeout(() => setSavedNotice(''), 3000);
+    } catch (err) {
+      setDataError(err.message);
+    } finally {
+      setMqttTesting(false);
     }
   };
 
@@ -427,6 +517,17 @@ export default function DashboardView({ user, onLogout, locationState, onDetectL
       setTimeout(() => setCopiedUrl(false), 2000);
     } catch {
       setDataError('Gagal menyalin URL ke clipboard.');
+    }
+  };
+
+  const handleCopyWsUrl = async () => {
+    const wsUrl = wsStatus?.localWsUrl || 'ws://localhost:3010/ws/firmware';
+    try {
+      await navigator.clipboard.writeText(wsUrl);
+      setCopiedWsUrl(true);
+      setTimeout(() => setCopiedWsUrl(false), 2000);
+    } catch {
+      setDataError('Gagal menyalin URL WebSocket ke clipboard.');
     }
   };
 
@@ -1167,7 +1268,7 @@ export default function DashboardView({ user, onLogout, locationState, onDetectL
                   <p className="mt-0.5 text-xs text-[#555852]">
                     Pilih jalur kirim data sensor. Boleh dibiarkan ke Backend Lokal dahulu atau dikosongkan sampai Apps Script siap.
                   </p>
-                  <div className="mt-3 grid gap-3 sm:grid-cols-2">
+                  <div className="mt-3 grid gap-3 sm:grid-cols-3">
                     <button
                       type="button"
                       onClick={() => setConnectionMode('local')}
@@ -1178,10 +1279,26 @@ export default function DashboardView({ user, onLogout, locationState, onDetectL
                       }`}
                     >
                       <p className="text-xs font-bold text-[#161815]">
-                        Backend Lokal (WiFi Satu Jaringan)
+                        Backend Lokal (HTTP &amp; WS)
                       </p>
                       <p className="mt-1 text-[11px] text-[#555852]">
-                        NodeMCU kirim langsung ke laptop melalui port 3010 dan langsung menerima keputusan LED.
+                        NodeMCU kirim lewat HTTP GET atau WebSocket langsung ke port 3010.
+                      </p>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setConnectionMode('mqtt')}
+                      className={`cursor-pointer rounded-xl border p-4 text-left transition-all ${
+                        connectionMode === 'mqtt'
+                          ? 'border-[#C58315] bg-[#FFF9EE]'
+                          : 'border-[#E5E0D5] bg-[#FBF9F5] hover:border-[#161815]/40'
+                      }`}
+                    >
+                      <p className="text-xs font-bold text-[#161815]">
+                        MQTT (EMQX / Broker)
+                      </p>
+                      <p className="mt-1 text-[11px] text-[#555852]">
+                        Komunikasi dua arah real-time via EMQX Cloud/Publik atau Mosquitto lokal.
                       </p>
                     </button>
                     <button
@@ -1197,35 +1314,194 @@ export default function DashboardView({ user, onLogout, locationState, onDetectL
                         Google Sheets (Apps Script)
                       </p>
                       <p className="mt-1 text-[11px] text-[#555852]">
-                        NodeMCU mencatat ke Google Sheets, lalu auto-refresh dashboard menyinkronkan tab log, bmkg, dan aksi.
+                        NodeMCU mencatat ke Google Sheets, lalu dashboard sinkronisasi otomatis.
                       </p>
                     </button>
                   </div>
                 </div>
 
-                {connectionMode === 'local' ? (
-                  <div className="sm:col-span-2">
-                    <label htmlFor="cfg-local-url" className="block text-xs font-semibold text-[#343631]">
-                      Alamat Ingest NodeMCU Lokal (Otomatis Terdeteksi)
-                    </label>
-                    <div className="mt-1.5 flex gap-2.5">
-                      <input
-                        id="cfg-local-url"
-                        type="text"
-                        readOnly
-                        value={localIngestUrl || 'http://localhost:3010/api/log'}
-                        className="font-mono-tech min-h-[42px] w-full rounded-xl border border-[#E5E0D5] bg-[#FBF9F5] px-4 text-xs font-medium text-[#161815]"
-                      />
-                      <button
-                        type="button"
-                        onClick={handleCopyLocalUrl}
-                        className="min-h-[42px] shrink-0 cursor-pointer rounded-full border border-[#D4CEC0] bg-white px-4 text-xs font-semibold text-[#161815] shadow-2xs transition-all hover:border-[#161815] hover:bg-[#F5F2EB]/60 active:scale-[0.98]"
-                      >
-                        {copiedUrl ? 'Tersalin' : 'Salin URL'}
-                      </button>
+                {connectionMode === 'local' && (
+                  <div className="sm:col-span-2 space-y-3 rounded-xl border border-[#E5E0D5] bg-[#FBF9F5] p-4">
+                    <div>
+                      <label htmlFor="cfg-local-url" className="block text-xs font-semibold text-[#343631]">
+                        Alamat Ingest HTTP NodeMCU Lokal
+                      </label>
+                      <div className="mt-1.5 flex gap-2.5">
+                        <input
+                          id="cfg-local-url"
+                          type="text"
+                          readOnly
+                          value={localIngestUrl || 'http://localhost:3010/api/log'}
+                          className="font-mono-tech min-h-[42px] w-full rounded-xl border border-[#E5E0D5] bg-white px-4 text-xs font-medium text-[#161815]"
+                        />
+                        <button
+                          type="button"
+                          onClick={handleCopyLocalUrl}
+                          className="min-h-[42px] shrink-0 cursor-pointer rounded-full border border-[#D4CEC0] bg-white px-4 text-xs font-semibold text-[#161815] shadow-2xs transition-all hover:border-[#161815] hover:bg-[#F5F2EB]/60 active:scale-[0.98]"
+                        >
+                          {copiedUrl ? 'Tersalin' : 'Salin URL'}
+                        </button>
+                      </div>
+                    </div>
+
+                    <div>
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <label htmlFor="cfg-ws-url" className="block text-xs font-semibold text-[#343631]">
+                          Alamat WebSocket Broker Firmware (2 Arah Real-Time)
+                        </label>
+                        <span className="rounded-full bg-white px-2.5 py-0.5 text-[11px] font-bold text-[#555852]">
+                          Firmware aktif: {wsStatus?.firmwareClients ?? 0} | Pesan: {wsStatus?.messageCount ?? 0}
+                        </span>
+                      </div>
+                      <div className="mt-1.5 flex gap-2.5">
+                        <input
+                          id="cfg-ws-url"
+                          type="text"
+                          readOnly
+                          value={wsStatus?.localWsUrl || 'ws://localhost:3010/ws/firmware'}
+                          className="font-mono-tech min-h-[42px] w-full rounded-xl border border-[#E5E0D5] bg-white px-4 text-xs font-medium text-[#161815]"
+                        />
+                        <button
+                          type="button"
+                          onClick={handleCopyWsUrl}
+                          className="min-h-[42px] shrink-0 cursor-pointer rounded-full border border-[#D4CEC0] bg-white px-4 text-xs font-semibold text-[#161815] shadow-2xs transition-all hover:border-[#161815] hover:bg-[#F5F2EB]/60 active:scale-[0.98]"
+                        >
+                          {copiedWsUrl ? 'Tersalin' : 'Salin WS'}
+                        </button>
+                      </div>
                     </div>
                   </div>
-                ) : (
+                )}
+
+                {connectionMode === 'mqtt' && (
+                  <div className="sm:col-span-2 space-y-4 rounded-xl border border-[#E5E0D5] bg-[#FBF9F5] p-4">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="text-xs font-bold text-[#161815]">Konfigurasi Broker EMQX / MQTT</span>
+                        <span
+                          className={`rounded-full px-2.5 py-0.5 text-[11px] font-bold ${
+                            mqttStatus?.state === 'connected'
+                              ? 'bg-emerald-50 text-emerald-700'
+                              : mqttStatus?.state === 'error'
+                                ? 'bg-[#FFF5F0] text-[#C05621]'
+                                : 'bg-white text-[#555852]'
+                          }`}
+                        >
+                          {mqttStatus?.state === 'connected'
+                            ? `Terhubung (${mqttStatus.messageCount || 0} pesan)`
+                            : mqttStatus?.state === 'connecting'
+                              ? 'Menghubungkan...'
+                              : mqttStatus?.state === 'error'
+                                ? 'Gagal terhubung'
+                                : 'Belum aktif (simpan dulu)'}
+                        </span>
+                      </div>
+                      <div className="flex flex-wrap gap-2">
+                        <button
+                          type="button"
+                          onClick={() => setMqttBrokerUrl('mqtt://broker.emqx.io:1883')}
+                          className="cursor-pointer rounded-full border border-[#D4CEC0] bg-white px-3 py-1 text-[11px] font-semibold text-[#161815] hover:border-[#161815]"
+                        >
+                          EMQX TCP (1883)
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setMqttBrokerUrl('ws://broker.emqx.io:8083/mqtt')}
+                          className="cursor-pointer rounded-full border border-[#D4CEC0] bg-white px-3 py-1 text-[11px] font-semibold text-[#161815] hover:border-[#161815]"
+                        >
+                          EMQX WebSocket (8083)
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setMqttBrokerUrl('mqtt://127.0.0.1:1883')}
+                          className="cursor-pointer rounded-full border border-[#D4CEC0] bg-white px-3 py-1 text-[11px] font-semibold text-[#161815] hover:border-[#161815]"
+                        >
+                          Broker Lokal (1883)
+                        </button>
+                        <button
+                          type="button"
+                          onClick={handleTestMqtt}
+                          disabled={mqttTesting}
+                          className="cursor-pointer rounded-full border border-[#E8C98E] bg-[#FFF9EE] px-3 py-1 text-[11px] font-bold text-[#9A630A] hover:bg-[#FBF3E2] disabled:opacity-60"
+                        >
+                          {mqttTesting ? 'Menguji...' : 'Uji Kirim MQTT'}
+                        </button>
+                      </div>
+                    </div>
+
+                    <div className="grid gap-3 sm:grid-cols-2">
+                      <div className="sm:col-span-2">
+                        <label htmlFor="cfg-mqtt-url" className="block text-[11px] font-semibold text-[#343631]">
+                          URL Broker MQTT (EMQX Publik / EMQX Cloud / Lokal)
+                        </label>
+                        <input
+                          id="cfg-mqtt-url"
+                          type="text"
+                          value={mqttBrokerUrl}
+                          onChange={(e) => setMqttBrokerUrl(e.target.value)}
+                          placeholder="mqtt://broker.emqx.io:1883"
+                          className="font-mono-tech mt-1 min-h-[40px] w-full rounded-xl border border-[#E5E0D5] bg-white px-3.5 text-xs text-[#161815]"
+                        />
+                      </div>
+                      <div>
+                        <label htmlFor="cfg-mqtt-sub" className="block text-[11px] font-semibold text-[#343631]">
+                          Topic Telemetri (Subscribe)
+                        </label>
+                        <input
+                          id="cfg-mqtt-sub"
+                          type="text"
+                          value={mqttTelemetryTopic}
+                          onChange={(e) => setMqttTelemetryTopic(e.target.value)}
+                          className="font-mono-tech mt-1 min-h-[40px] w-full rounded-xl border border-[#E5E0D5] bg-white px-3.5 text-xs text-[#161815]"
+                        />
+                      </div>
+                      <div>
+                        <label htmlFor="cfg-mqtt-pub" className="block text-[11px] font-semibold text-[#343631]">
+                          Topic Keputusan LED (Publish)
+                        </label>
+                        <input
+                          id="cfg-mqtt-pub"
+                          type="text"
+                          value={mqttDecisionTopic}
+                          onChange={(e) => setMqttDecisionTopic(e.target.value)}
+                          className="font-mono-tech mt-1 min-h-[40px] w-full rounded-xl border border-[#E5E0D5] bg-white px-3.5 text-xs text-[#161815]"
+                        />
+                      </div>
+                      <div>
+                        <label htmlFor="cfg-mqtt-user" className="block text-[11px] font-semibold text-[#343631]">
+                          Username MQTT (Opsional, untuk EMQX Cloud)
+                        </label>
+                        <input
+                          id="cfg-mqtt-user"
+                          type="text"
+                          value={mqttUsername}
+                          onChange={(e) => setMqttUsername(e.target.value)}
+                          placeholder="Kosongkan jika broker publik/lokal"
+                          className="mt-1 min-h-[40px] w-full rounded-xl border border-[#E5E0D5] bg-white px-3.5 text-xs text-[#161815]"
+                        />
+                      </div>
+                      <div>
+                        <label htmlFor="cfg-mqtt-pass" className="block text-[11px] font-semibold text-[#343631]">
+                          Password MQTT (Opsional)
+                        </label>
+                        <input
+                          id="cfg-mqtt-pass"
+                          type="password"
+                          value={mqttPassword}
+                          onChange={(e) => setMqttPassword(e.target.value)}
+                          placeholder="••••••••"
+                          className="mt-1 min-h-[40px] w-full rounded-xl border border-[#E5E0D5] bg-white px-3.5 text-xs text-[#161815]"
+                        />
+                      </div>
+                    </div>
+
+                    {mqttStatus?.error && (
+                      <p className="text-xs font-semibold text-[#C05621]">{mqttStatus.error}</p>
+                    )}
+                  </div>
+                )}
+
+                {connectionMode === 'apps_script' && (
                   <div className="sm:col-span-2">
                     <label htmlFor="cfg-url" className="block text-xs font-semibold text-[#343631]">
                       URL Endpoint Google Apps Script (Opsional)

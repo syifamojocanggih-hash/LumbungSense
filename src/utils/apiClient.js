@@ -57,4 +57,5 @@ export const apiClient = {
     request('/api/incidents', { method: 'POST', body: JSON.stringify({ keterangan }) }),
   saveConfig: (config) =>
     request('/api/config', { method: 'PUT', body: JSON.stringify(config) }),
+  testMqtt: () => request('/api/mqtt/test', { method: 'POST' }),
 };

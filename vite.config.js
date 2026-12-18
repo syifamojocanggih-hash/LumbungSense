@@ -9,6 +9,10 @@ export default defineConfig({
     strictPort: true,
     proxy: {
       '/api': 'http://localhost:3010',
+      '/ws': {
+        target: 'ws://localhost:3010',
+        ws: true,
+      },
     },
   },
   preview: {

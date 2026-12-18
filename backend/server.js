@@ -4,6 +4,8 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { createMqttBridge } from './mqttBridge.js';
+import { attachWsBroker } from './wsBroker.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const DATA_DIR = path.join(__dirname, 'data');
@@ -22,8 +24,13 @@ const DEFAULT_DB = {
     bmkgEndpoint: '',
     lastLat: null,
     lastLon: null,
-    connectionMode: 'local', // 'local' | 'apps_script'
+    connectionMode: 'local', // 'local' | 'mqtt' | 'apps_script'
     appsScriptUrl: '',
+    mqttBrokerUrl: 'mqtt://broker.emqx.io:1883',
+    mqttTelemetryTopic: 'lumbungsense/telemetry',
+    mqttDecisionTopic: 'lumbungsense/decision',
+    mqttUsername: '',
+    mqttPassword: '',
   },
   logs: [
     { id: 1, timestamp: '2026-12-16T08:00:00.000Z', suhu_A: 27.8, rh_A: 66.2, suhu_B: 27.7, rh_B: 66.0, status_LED: 0, RSSI: -62, uptime: 3600 },
@@ -536,6 +543,60 @@ function evaluateAiModels(logs) {
   };
 }
 
+/**
+ * Menyimpan 1 pembacaan sensor (dipakai bersama oleh HTTP GET /api/log dan subscriber MQTT/EMQX).
+ */
+async function ingestSensorReading(db, raw) {
+  const suhu_A = Number(raw.suhu_A ?? raw.suhuA);
+  const rh_A = Number(raw.rh_A ?? raw.rhA);
+  const suhu_B = Number(raw.suhu_B ?? raw.suhuB ?? 0);
+  const rh_B = Number(raw.rh_B ?? raw.rhB ?? 0);
+  const status_LED = Number(raw.status_LED ?? (raw.ledOn ? 1 : 0));
+  const RSSI = Number(raw.RSSI ?? raw.rssi ?? 0);
+  const uptime = Number(raw.uptime ?? raw.uptimeSec ?? 0);
+
+  if (!Number.isFinite(suhu_A) || !Number.isFinite(rh_A)) {
+    throw new Error('Parameter suhu_A dan rh_A harus berupa angka.');
+  }
+
+  if (db.isSampleDataset) {
+    db.logs = [];
+    db.isSampleDataset = false;
+    db.lastDecisionStatus = null;
+  }
+
+  await ensureFreshBmkg(db);
+
+  const entry = {
+    id: Date.now(),
+    timestamp: new Date().toISOString(),
+    suhu_A,
+    rh_A,
+    suhu_B,
+    rh_B,
+    status_LED,
+    RSSI,
+    uptime,
+  };
+  db.logs.push(entry);
+
+  const decision = evaluateDecision(db, { recordTransition: true });
+  saveDb(db);
+  mqttBridge?.publishDecision(decision);
+  wsBroker?.broadcastDecision(decision);
+  wsBroker?.broadcastDashboardUpdate({ entry, decision });
+  return { entry, decision };
+}
+
+let wsBroker = null;
+
+const mqttBridge = createMqttBridge({
+  onTelemetry: async (payload) => {
+    const db = loadDb();
+    return ingestSensorReading(db, payload);
+  },
+});
+
 const server = http.createServer(async (req, res) => {
   if (req.method === 'OPTIONS') {
     res.writeHead(204, {
@@ -664,42 +725,21 @@ const server = http.createServer(async (req, res) => {
 
     // TELEMETRY INGEST (HTTP GET dari NodeMCU ESP8266 -> mengembalikan keputusan BUKA/TUTUP & LED)
     if (req.method === 'GET' && pathname === '/api/log' && urlObj.searchParams.has('suhu_A')) {
-      const suhu_A = Number(urlObj.searchParams.get('suhu_A'));
-      const rh_A = Number(urlObj.searchParams.get('rh_A'));
-      const suhu_B = Number(urlObj.searchParams.get('suhu_B') || 0);
-      const rh_B = Number(urlObj.searchParams.get('rh_B') || 0);
-      const status_LED = Number(urlObj.searchParams.get('status_LED') || 0);
-      const RSSI = Number(urlObj.searchParams.get('RSSI') || 0);
-      const uptime = Number(urlObj.searchParams.get('uptime') || 0);
-
-      if (!Number.isFinite(suhu_A) || !Number.isFinite(rh_A)) {
-        return sendJson(res, 400, { error: 'Parameter suhu_A dan rh_A harus berupa angka.' });
+      try {
+        const result = await ingestSensorReading(db, {
+          suhu_A: urlObj.searchParams.get('suhu_A'),
+          rh_A: urlObj.searchParams.get('rh_A'),
+          suhu_B: urlObj.searchParams.get('suhu_B'),
+          rh_B: urlObj.searchParams.get('rh_B'),
+          status_LED: urlObj.searchParams.get('status_LED'),
+          RSSI: urlObj.searchParams.get('RSSI'),
+          uptime: urlObj.searchParams.get('uptime'),
+        });
+        mqttBridge.publishDecision(result.decision);
+        return sendJson(res, 201, { ok: true, ...result });
+      } catch (err) {
+        return sendJson(res, 400, { error: err.message });
       }
-
-      if (db.isSampleDataset) {
-        db.logs = [];
-        db.isSampleDataset = false;
-        db.lastDecisionStatus = null;
-      }
-
-      await ensureFreshBmkg(db);
-
-      const entry = {
-        id: Date.now(),
-        timestamp: new Date().toISOString(),
-        suhu_A,
-        rh_A,
-        suhu_B,
-        rh_B,
-        status_LED,
-        RSSI,
-        uptime,
-      };
-      db.logs.push(entry);
-
-      const decision = evaluateDecision(db, { recordTransition: true });
-      saveDb(db);
-      return sendJson(res, 201, { ok: true, entry, decision });
     }
 
     // GEOLOCATION -> KODE WILAYAH ADM4 & ENDPOINT BMKG
@@ -755,6 +795,8 @@ const server = http.createServer(async (req, res) => {
       return sendJson(res, 200, {
         config: db.config,
         localIngestUrl: `http://${localIp}:${PORT}/api/log`,
+        mqttStatus: mqttBridge.getStatus(),
+        wsStatus: wsBroker.getStatus(),
         logs: db.logs,
         isSampleDataset: Boolean(db.isSampleDataset),
         actions: db.actions,
@@ -928,22 +970,63 @@ const server = http.createServer(async (req, res) => {
       return sendJson(res, 201, { ok: true, entry });
     }
 
+    // MQTT TEST PUBLISH (Menguji round-trip publish -> subscribe lewat broker aktif)
+    if (req.method === 'POST' && pathname === '/api/mqtt/test') {
+      const latest = db.logs[db.logs.length - 1] || {
+        suhu_A: 29.2,
+        rh_A: 72.1,
+        suhu_B: 28.8,
+        rh_B: 71.4,
+        status_LED: 1,
+        RSSI: -61,
+        uptime: 1200,
+      };
+      try {
+        await mqttBridge.publishTestTelemetry({
+          suhu_A: Number(latest.suhu_A),
+          rh_A: Number(latest.rh_A),
+          suhu_B: Number(latest.suhu_B),
+          rh_B: Number(latest.rh_B),
+          status_LED: Number(latest.status_LED || 0),
+          RSSI: Number(latest.RSSI ?? -61),
+          uptime: Number((latest.uptime || 0) + 60),
+        });
+        await new Promise((r) => setTimeout(r, 400));
+        return sendJson(res, 200, { ok: true, mqttStatus: mqttBridge.getStatus() });
+      } catch (err) {
+        return sendJson(res, 400, { error: err.message, mqttStatus: mqttBridge.getStatus() });
+      }
+    }
+
     // CONFIG UPDATE
     if (req.method === 'PUT' && pathname === '/api/config') {
       const body = await readBody(req);
+      const allowedModes = ['local', 'mqtt', 'apps_script'];
+      const nextMode = allowedModes.includes(body.connectionMode) ? body.connectionMode : db.config.connectionMode;
       db.config = {
+        ...db.config,
         rhAmbang: Number(body.rhAmbang ?? db.config.rhAmbang),
         deltaMin: Number(body.deltaMin ?? db.config.deltaMin),
         adm4: String(body.adm4 ?? db.config.adm4).trim(),
-        connectionMode: body.connectionMode === 'apps_script' ? 'apps_script' : 'local',
+        connectionMode: nextMode,
         appsScriptUrl: String(body.appsScriptUrl ?? db.config.appsScriptUrl).trim(),
+        mqttBrokerUrl: String(body.mqttBrokerUrl ?? db.config.mqttBrokerUrl).trim(),
+        mqttTelemetryTopic: String(body.mqttTelemetryTopic ?? db.config.mqttTelemetryTopic).trim(),
+        mqttDecisionTopic: String(body.mqttDecisionTopic ?? db.config.mqttDecisionTopic).trim(),
+        mqttUsername: String(body.mqttUsername ?? db.config.mqttUsername).trim(),
+        mqttPassword: String(body.mqttPassword ?? db.config.mqttPassword),
       };
       await ensureFreshBmkg(db);
       const decision = evaluateDecision(db, { recordTransition: false });
       saveDb(db);
+      mqttBridge.syncConfig(db.config);
+      mqttBridge.publishDecision(decision);
+      wsBroker.broadcastDecision(decision);
       return sendJson(res, 200, {
         ok: true,
         config: db.config,
+        mqttStatus: mqttBridge.getStatus(),
+        wsStatus: wsBroker.getStatus(),
         bmkg: decorateBmkg(db.bmkg),
         decision,
       });
@@ -969,6 +1052,20 @@ const server = http.createServer(async (req, res) => {
   }
 });
 
+wsBroker = attachWsBroker({
+  server,
+  onTelemetry: async (payload) => {
+    const db = loadDb();
+    return ingestSensorReading(db, payload);
+  },
+  getLatestDecision: () => evaluateDecision(loadDb(), { recordTransition: false }),
+  getLocalWsUrl: () => `ws://${getLocalIpAddress()}:${PORT}/ws/firmware`,
+});
+
 server.listen(PORT, '0.0.0.0', () => {
-  console.log(`[LumbungSense API] Berjalan di http://localhost:${PORT} (LAN: http://${getLocalIpAddress()}:${PORT})`);
+  const localIp = getLocalIpAddress();
+  console.log(`[LumbungSense API] Berjalan di http://localhost:${PORT} (LAN: http://${localIp}:${PORT})`);
+  console.log(`[LumbungSense WS]  Broker firmware siap di ws://${localIp}:${PORT}/ws/firmware`);
+  const initialDb = loadDb();
+  mqttBridge.syncConfig(initialDb.config);
 });
