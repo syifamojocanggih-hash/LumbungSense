@@ -20,6 +20,27 @@ function getLocalIpAddress() {
   return '127.0.0.1';
 }
 
+function getDeviceStatus(db) {
+  const latest = db.logs?.[db.logs.length - 1] || null;
+  const sampleIntervalSec = Math.max(10, Number(db.config?.sampleIntervalSec || 30));
+  const timeoutSec = Math.max(90, sampleIntervalSec * 3);
+  const lastSeenMs = latest?.timestamp ? Date.parse(latest.timestamp) : NaN;
+  const ageSec = Number.isFinite(lastSeenMs)
+    ? Math.max(0, Math.round((Date.now() - lastSeenMs) / 1000))
+    : null;
+  const active = ageSec !== null && ageSec <= timeoutSec;
+
+  return {
+    active,
+    state: active ? 'active' : 'inactive',
+    lastSeenAt: Number.isFinite(lastSeenMs) ? new Date(lastSeenMs).toISOString() : null,
+    ageSec,
+    timeoutSec,
+    sampleIntervalSec,
+    source: 'telemetry',
+  };
+}
+
 function hashPassword(password) {
   const salt = crypto.randomBytes(16).toString('hex');
   const derived = crypto.scryptSync(password, salt, 64).toString('hex');
@@ -791,6 +812,7 @@ const server = http.createServer(async (req, res) => {
       return sendJson(res, 200, {
         config: db.config,
         database: getDbInfo(),
+        deviceStatus: getDeviceStatus(db),
         localIngestUrl: `http://${localIp}:${PORT}/api/log`,
         mqttStatus: mqttBridge.getStatus(),
         wsStatus: wsBroker.getStatus(),

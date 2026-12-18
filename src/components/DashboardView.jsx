@@ -194,6 +194,7 @@ export default function DashboardView({ user, onLogout, locationState, onDetectL
   const [deltaMin, setDeltaMin] = useState(4);
   const [sampleIntervalSec, setSampleIntervalSec] = useState(30);
   const [dbInfo, setDbInfo] = useState(null);
+  const [deviceStatus, setDeviceStatus] = useState(null);
   const [adm4, setAdm4] = useState('');
   const [locationLabel, setLocationLabel] = useState('');
   const [bmkgEndpoint, setBmkgEndpoint] = useState('');
@@ -247,6 +248,9 @@ export default function DashboardView({ user, onLogout, locationState, onDetectL
     }
     if (data.database) {
       setDbInfo(data.database);
+    }
+    if (data.deviceStatus) {
+      setDeviceStatus(data.deviceStatus);
     }
     if (data.wsStatus) {
       setWsStatus(data.wsStatus);
@@ -695,6 +699,22 @@ export default function DashboardView({ user, onLogout, locationState, onDetectL
           </div>
 
           <div className="flex items-center gap-2.5">
+            <span
+              title={deviceStatus?.lastSeenAt ? `Telemetri terakhir: ${deviceStatus.lastSeenAt}` : 'Belum ada telemetri dari perangkat'}
+              className={`inline-flex items-center gap-1.5 rounded-full border px-2 py-1.5 text-[10px] font-bold sm:gap-2 sm:px-3 sm:text-[11px] ${
+                deviceStatus?.active
+                  ? 'border-emerald-200 bg-emerald-50 text-emerald-700'
+                  : 'border-[#E5E0D5] bg-white text-[#8A867C]'
+              }`}
+            >
+              <span className={`h-2 w-2 rounded-full ${deviceStatus?.active ? 'bg-emerald-500' : 'bg-[#B8B3A8]'}`} />
+              {deviceStatus?.active ? 'Alat aktif' : 'Alat tidak aktif'}
+              {deviceStatus?.ageSec !== null && deviceStatus?.ageSec !== undefined && (
+                <span className="font-medium opacity-80">
+                  · {deviceStatus.ageSec < 60 ? `${deviceStatus.ageSec} dtk` : `${Math.floor(deviceStatus.ageSec / 60)} mnt`}
+                </span>
+              )}
+            </span>
             <div ref={profileRef} className="relative">
               <button
                 type="button"
