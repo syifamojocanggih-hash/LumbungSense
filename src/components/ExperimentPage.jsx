@@ -1,9 +1,9 @@
 import SimulatorSection from './SimulatorSection';
 
 const WADAH_A_POINTS = [
-  'Dibuka dan ditutup mengikuti jadwal jam tetap setiap hari.',
+  'Dibuka dan ditutup mengikuti jadwal tetap selama pengujian.',
   'Tidak mengecek apakah udara luar sedang lembap atau hujan.',
-  'Berperan sebagai pembanding dasar selama uji coba 48 jam.',
+  'Berperan sebagai pembanding dasar selama uji coba 1 jam.',
 ];
 
 const WADAH_B_POINTS = [
@@ -17,14 +17,14 @@ export default function ExperimentPage() {
     <section id="eksperimen" className="scroll-mt-24 space-y-8">
       <div className="max-w-2xl">
         <span className="text-xs font-bold tracking-wider text-[#C58315] uppercase">
-          Uji Coba 48 Jam
+          Uji Coba 1 Jam (60 Sampel)
         </span>
         <h2 className="mt-1 text-2xl font-black tracking-tight text-[#161815] sm:text-3xl">
           Perbandingan Dua Wadah &amp; Simulasi Kontrol
         </h2>
         <p className="mt-2 text-sm text-[#555852]">
-          Dua wadah identik diuji bersamaan selama 48 jam untuk melihat perbedaan cara konvensional
-          dan kendali cerdas LumbungSense.
+          Dua wadah identik diuji bersamaan setiap 1 menit selama 1 jam untuk melihat perbedaan
+          cara konvensional dan kendali cerdas LumbungSense.
         </p>
       </div>
 

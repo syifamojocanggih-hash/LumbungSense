@@ -7,11 +7,11 @@ export default function ResultsPage() {
             Hasil Pengujian
           </span>
           <h2 className="mt-1 text-2xl font-black tracking-tight text-[#161815] sm:text-3xl">
-            Ringkasan Evaluasi 48 Jam
+            Ringkasan Evaluasi 1 Jam
           </h2>
           <p className="mt-2 text-sm text-[#555852]">
             Grafik deret waktu dan tabel perbandingan Wadah A vs Wadah B akan ditampilkan di sini
-            setelah pengambilan data 48 jam selesai dan lolos verifikasi kelengkapan minimal 90%.
+            setelah pengambilan 60 sampel (1 jam) selesai dan lolos verifikasi kelengkapan minimal 90%.
           </p>
         </div>
 
@@ -34,7 +34,7 @@ export default function ResultsPage() {
           <div className="rounded-2xl border border-[#E5E0D5] bg-[#F5F2EB] p-4">
             <p className="text-sm font-extrabold text-[#161815]">Durasi di Atas Ambang</p>
             <p className="mt-1 text-xs text-[#555852]">
-              Persentase waktu wadah berada melewati ambang batas aman selama 48 jam.
+              Persentase waktu wadah berada melewati ambang batas aman selama 1 jam.
             </p>
           </div>
           <div className="rounded-2xl border border-[#E5E0D5] bg-[#F5F2EB] p-4">
@@ -46,7 +46,7 @@ export default function ResultsPage() {
           <div className="rounded-2xl border border-[#E5E0D5] bg-[#F5F2EB] p-4">
             <p className="text-sm font-extrabold text-[#161815]">Kelengkapan Data</p>
             <p className="mt-1 text-xs text-[#555852]">
-              Persentase sampel valid terhadap total jadwal logging 48 jam (target minimal 90%).
+              Persentase sampel valid terhadap total jadwal logging 1 jam (target minimal 90%).
             </p>
           </div>
         </div>

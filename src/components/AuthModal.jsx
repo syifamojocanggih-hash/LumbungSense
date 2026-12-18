@@ -177,8 +177,8 @@ export default function AuthModal({ isOpen, initialMode = 'login', onClose, onSu
                 Jaga mutu gabah, kendalikan mikro-iklim.
               </h2>
               <p className="hidden text-xs leading-relaxed text-[#E5E0D5]/75 md:block">
-                Pemantauan sensor ganda DHT22, indikator LED, dan prakiraan cuaca BMKG selama 48
-                jam.
+                Pemantauan sensor ganda DHT22 setiap 1 menit, indikator LED, dan prakiraan cuaca
+                BMKG.
               </p>
             </div>
           </div>
@@ -255,7 +255,7 @@ export default function AuthModal({ isOpen, initialMode = 'login', onClose, onSu
               <p className="mt-1.5 text-xs text-[#555852]">
                 {tab === 'login'
                   ? 'Masuk ke LumbungSense untuk membuka dashboard pemantauan.'
-                  : 'Daftarkan akun petugas jaga untuk mengakses pemantauan 48 jam.'}
+                  : 'Daftarkan akun petugas jaga untuk mengakses pemantauan 1 jam.'}
               </p>
             </div>
 

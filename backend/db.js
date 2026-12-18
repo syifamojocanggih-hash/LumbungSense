@@ -24,6 +24,7 @@ export const DEFAULT_DB = {
     rhAmbang: 70,
     deltaMin: 4,
     sampleIntervalSec: 60, // Sensor mengambil data setiap 1 menit (60 detik)
+    experimentHours: 1,    // Durasi pengujian default 1 jam (60 sampel)
     adm4: '',
     locationLabel: '',
     bmkgEndpoint: '',

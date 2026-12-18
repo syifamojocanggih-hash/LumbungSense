@@ -383,6 +383,7 @@ function evaluateDecision(db, { recordTransition = false } = {}) {
     rhAmbang,
     deltaMin,
     sampleIntervalSec: Number(db.config.sampleIntervalSec || 60),
+    experimentHours: Number(db.config.experimentHours || 1),
     evaluatedAt: new Date().toISOString(),
   };
 }
@@ -1047,6 +1048,7 @@ const server = http.createServer(async (req, res) => {
         rhAmbang: Number(body.rhAmbang ?? db.config.rhAmbang),
         deltaMin: Number(body.deltaMin ?? db.config.deltaMin),
         sampleIntervalSec: Math.max(10, Math.min(600, Number(body.sampleIntervalSec ?? db.config.sampleIntervalSec ?? 60))),
+        experimentHours: Math.max(1, Math.min(72, Number(body.experimentHours ?? db.config.experimentHours ?? 1))),
         adm4: String(body.adm4 ?? db.config.adm4).trim(),
         connectionMode: nextMode,
         appsScriptUrl: String(body.appsScriptUrl ?? db.config.appsScriptUrl).trim(),

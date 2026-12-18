@@ -193,6 +193,7 @@ export default function DashboardView({ user, onLogout, locationState, onDetectL
   const [rhAmbang, setRhAmbang] = useState(70);
   const [deltaMin, setDeltaMin] = useState(4);
   const [sampleIntervalSec, setSampleIntervalSec] = useState(60);
+  const [experimentHours, setExperimentHours] = useState(1);
   const [dbInfo, setDbInfo] = useState(null);
   const [adm4, setAdm4] = useState('');
   const [locationLabel, setLocationLabel] = useState('');
@@ -224,6 +225,7 @@ export default function DashboardView({ user, onLogout, locationState, onDetectL
       setRhAmbang(data.config.rhAmbang ?? 70);
       setDeltaMin(data.config.deltaMin ?? 4);
       setSampleIntervalSec(data.config.sampleIntervalSec ?? 60);
+      setExperimentHours(data.config.experimentHours ?? 1);
       setAdm4(data.config.adm4 ?? '');
       setLocationLabel(data.config.locationLabel ?? data.bmkg?.locationLabel ?? '');
       setBmkgEndpoint(
@@ -461,6 +463,7 @@ export default function DashboardView({ user, onLogout, locationState, onDetectL
         rhAmbang,
         deltaMin,
         sampleIntervalSec,
+        experimentHours,
         adm4,
         connectionMode,
         appsScriptUrl: webhookUrl,
@@ -534,7 +537,7 @@ export default function DashboardView({ user, onLogout, locationState, onDetectL
 
   const rows = dataset.rows;
   const latest = rows[rows.length - 1];
-  const metrics = computeMetrics(rows, dataset.totalRows, rhAmbang, actionLogs, sampleIntervalSec);
+  const metrics = computeMetrics(rows, dataset.totalRows, rhAmbang, actionLogs, sampleIntervalSec, experimentHours);
   const initial = user?.name ? user.name.slice(0, 1).toUpperCase() : 'P';
 
   const bmkg = bmkgState.data;
@@ -1294,7 +1297,7 @@ export default function DashboardView({ user, onLogout, locationState, onDetectL
                 )}
               </div>
 
-              <div className="grid gap-5 sm:grid-cols-3">
+              <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-4">
                 <div>
                   <label htmlFor="cfg-rh" className="block text-xs font-semibold text-[#343631]">
                     Ambang Batas RH (%)
@@ -1337,7 +1340,21 @@ export default function DashboardView({ user, onLogout, locationState, onDetectL
                     className="mt-1.5 min-h-[42px] w-full rounded-xl border border-[#E5E0D5] bg-[#FBF9F5] px-4 text-sm font-semibold text-[#161815] tabular-nums focus:border-[#C58315] focus:bg-white focus:outline-none"
                   />
                 </div>
-                <div className="sm:col-span-3">
+                <div>
+                  <label htmlFor="cfg-hours" className="block text-xs font-semibold text-[#343631]">
+                    Durasi Uji (jam)
+                  </label>
+                  <input
+                    id="cfg-hours"
+                    type="number"
+                    min={1}
+                    max={72}
+                    value={experimentHours}
+                    onChange={(e) => setExperimentHours(Number(e.target.value))}
+                    className="mt-1.5 min-h-[42px] w-full rounded-xl border border-[#E5E0D5] bg-[#FBF9F5] px-4 text-sm font-semibold text-[#161815] tabular-nums focus:border-[#C58315] focus:bg-white focus:outline-none"
+                  />
+                </div>
+                <div className="col-span-full">
                   <label htmlFor="cfg-adm4" className="block text-xs font-semibold text-[#343631]">
                     Kode Wilayah BMKG (adm4) &amp; Lokasi Saat Ini
                   </label>
@@ -1384,7 +1401,7 @@ export default function DashboardView({ user, onLogout, locationState, onDetectL
                     </p>
                   )}
                 </div>
-                <div className="sm:col-span-3">
+                <div className="col-span-full">
                   <p className="text-xs font-semibold text-[#343631]">
                     Jalur Komunikasi NodeMCU
                   </p>
@@ -1444,7 +1461,7 @@ export default function DashboardView({ user, onLogout, locationState, onDetectL
                 </div>
 
                 {connectionMode === 'local' && (
-                  <div className="sm:col-span-3 space-y-3 rounded-xl border border-[#E5E0D5] bg-[#FBF9F5] p-4">
+                  <div className="col-span-full space-y-3 rounded-xl border border-[#E5E0D5] bg-[#FBF9F5] p-4">
                     <div>
                       <label htmlFor="cfg-local-url" className="block text-xs font-semibold text-[#343631]">
                         Alamat Ingest HTTP NodeMCU Lokal
@@ -1497,7 +1514,7 @@ export default function DashboardView({ user, onLogout, locationState, onDetectL
                 )}
 
                 {connectionMode === 'mqtt' && (
-                  <div className="sm:col-span-3 space-y-4 rounded-xl border border-[#E5E0D5] bg-[#FBF9F5] p-4">
+                  <div className="col-span-full space-y-4 rounded-xl border border-[#E5E0D5] bg-[#FBF9F5] p-4">
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <div className="flex flex-wrap items-center gap-2">
                         <span className="text-xs font-bold text-[#161815]">Konfigurasi Broker EMQX / MQTT</span>
@@ -1625,7 +1642,7 @@ export default function DashboardView({ user, onLogout, locationState, onDetectL
                 )}
 
                 {connectionMode === 'apps_script' && (
-                  <div className="sm:col-span-3">
+                  <div className="col-span-full">
                     <label htmlFor="cfg-url" className="block text-xs font-semibold text-[#343631]">
                       URL Endpoint Google Apps Script (Opsional)
                     </label>

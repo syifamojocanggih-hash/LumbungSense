@@ -44,7 +44,7 @@ export default function HeroSection() {
           </h1>
           <p className="mt-4 text-sm leading-relaxed font-medium text-[#343631] sm:text-base">
             Bandingkan wadah kontrol berjadwal tetap (Wadah A) dan wadah perlakuan indikator LED
-            berbasis sensor serta prakiraan cuaca BMKG selama 48 jam.
+            berbasis sensor serta prakiraan cuaca BMKG selama 1 jam (60 sampel).
           </p>
 
           <div className="mt-7 flex flex-wrap items-center gap-3">
