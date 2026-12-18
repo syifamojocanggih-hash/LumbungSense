@@ -38,15 +38,18 @@ export default function TelemetryChart({
   showVentMarkers = false,
   badgeLabel = 'Data Simulasi',
 }) {
-  const [activeIdx, setActiveIdx] = useState(data.length - 1);
+  const [activeIdx, setActiveIdx] = useState(Math.max(0, data.length - 1));
+  const [isHovering, setIsHovering] = useState(false);
   const [showOutdoor, setShowOutdoor] = useState(Boolean(keyOutdoor));
   const rawUid = useId().replace(/[^a-zA-Z0-9_-]/g, '');
   const areaGradId = `area-${rawUid}`;
 
+  const safeIdx = Math.min(Math.max(0, activeIdx), Math.max(0, data.length - 1));
   const width = 640;
-  const height = 210;
-  const padX = 42;
-  const padY = 24;
+  const height = 224;
+  const padX = 44;
+  const padTop = 28;
+  const padBottom = 26;
 
   const getX = (idx) => {
     if (data.length <= 1) return width / 2;
@@ -54,128 +57,142 @@ export default function TelemetryChart({
   };
 
   const getY = (val) =>
-    height - padY - ((val - minAxis) / Math.max(maxAxis - minAxis, 1)) * (height - 2 * padY);
+    height -
+    padBottom -
+    ((val - minAxis) / Math.max(maxAxis - minAxis, 1)) * (height - padTop - padBottom);
 
   const coordsA = data.map((d, i) => ({ x: getX(i), y: getY(d[keyA]) }));
   const coordsB = data.map((d, i) => ({ x: getX(i), y: getY(d[keyB]) }));
   const coordsOut = keyOutdoor ? data.map((d, i) => ({ x: getX(i), y: getY(d[keyOutdoor]) })) : [];
 
-  const pathA = buildSmoothCurvePath(coordsA, padY - 6, height - padY);
-  const pathB = buildSmoothCurvePath(coordsB, padY - 6, height - padY);
-  const pathOut = keyOutdoor ? buildSmoothCurvePath(coordsOut, padY - 6, height - padY) : '';
+  const pathA = buildSmoothCurvePath(coordsA, padTop - 4, height - padBottom);
+  const pathB = buildSmoothCurvePath(coordsB, padTop - 4, height - padBottom);
+  const pathOut = keyOutdoor ? buildSmoothCurvePath(coordsOut, padTop - 4, height - padBottom) : '';
 
   const areaB =
     coordsB.length > 0
-      ? `${pathB} L ${coordsB[coordsB.length - 1].x} ${height - padY} L ${coordsB[0].x} ${height - padY} Z`
+      ? `${pathB} L ${coordsB[coordsB.length - 1].x} ${height - padBottom} L ${coordsB[0].x} ${height - padBottom} Z`
       : '';
 
   const thresholdY = threshold !== undefined ? getY(threshold) : null;
-  const activePoint = data[activeIdx] ?? data[data.length - 1];
+  const activePoint = data[safeIdx] ?? data[data.length - 1];
   const yTicks = [minAxis, Math.round((minAxis + maxAxis) / 2), maxAxis];
 
+  const labelStride = data.length > 12 ? Math.ceil(data.length / 8) : 1;
+
+  const activeX = getX(safeIdx);
+  const tooltipW = 148;
+  const tooltipX = Math.max(padX, Math.min(width - padX - tooltipW, activeX - tooltipW / 2));
+
   return (
-    <article className="flex flex-col justify-between rounded-3xl border border-[#E5E0D5] bg-white p-5 shadow-xs sm:p-6">
+    <article className="flex h-full flex-col justify-between rounded-2xl border border-[#E5E0D5] bg-white p-5 shadow-[0_1px_3px_rgba(22,24,21,0.03),0_4px_12px_rgba(22,24,21,0.02)] sm:p-6">
+      {/* Header + Single-row Legend Pills */}
       <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-start">
-        <div>
+        <div className="min-w-0">
           <div className="flex flex-wrap items-center gap-2">
-            <h2 className="text-base font-extrabold text-[#161815]">{title}</h2>
-            <span className="rounded-full bg-[#F5F2EB] px-2.5 py-0.5 text-[10px] font-bold text-[#555852]">
+            <h2 className="text-[15px] font-bold tracking-tight text-[#161815]">{title}</h2>
+            <span className="inline-flex items-center rounded-full bg-[#F5F2EB] px-2.5 py-0.5 text-[10px] font-semibold text-[#555852]">
               {badgeLabel}
             </span>
           </div>
-          <p className="mt-0.5 text-xs text-[#555852]">{subtitle}</p>
+          <p className="mt-1 text-xs text-[#555852]">{subtitle}</p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-3 text-[11px] font-bold">
-          <span className="inline-flex items-center gap-1.5 text-[#161815]">
-            <span className="h-2.5 w-2.5 rounded-full bg-[#161815]" /> Wadah B
+        <div className="flex shrink-0 flex-wrap items-center gap-1.5 text-[11px] font-semibold">
+          <span className="inline-flex items-center gap-1.5 rounded-full border border-[#E8C98E] bg-[#FFF9EE] px-2.5 py-1 text-[#9A630A]">
+            <span className="h-2 w-2 rounded-full bg-[#C58315]" />
+            <span>Wadah B</span>
           </span>
-          <span className="inline-flex items-center gap-1.5 text-[#C58315]">
-            <span className="h-2.5 w-2.5 rounded-full bg-[#C58315]" /> Wadah A
+          <span className="inline-flex items-center gap-1.5 rounded-full border border-[#E5E0D5] bg-[#F5F2EB] px-2.5 py-1 text-[#343631]">
+            <span className="h-2 w-2 rounded-full bg-[#161815]" />
+            <span>Wadah A</span>
           </span>
           {keyOutdoor && (
             <button
               type="button"
               onClick={() => setShowOutdoor((prev) => !prev)}
               aria-pressed={showOutdoor}
-              className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 transition-colors ${
+              className={`inline-flex cursor-pointer items-center gap-1.5 rounded-full border px-2.5 py-1 transition-all duration-150 active:scale-[0.97] ${
                 showOutdoor
-                  ? 'border-[#526D82] bg-[#EEF3F7] text-[#27374D]'
-                  : 'border-[#E5E0D5] bg-white text-[#555852]'
+                  ? 'border-[#CBD5E1] bg-[#EEF3F7] text-[#27374D]'
+                  : 'border-[#E5E0D5] bg-white text-[#8A867C] hover:border-[#D4CEC0] hover:text-[#555852]'
               }`}
             >
-              <span className="h-2 w-2 rounded-full bg-[#526D82]" />
+              <span
+                className={`h-2 w-2 rounded-full ${
+                  showOutdoor ? 'bg-[#526D82]' : 'bg-[#D4CEC0]'
+                }`}
+              />
               <span>BMKG Luar</span>
             </button>
           )}
         </div>
       </div>
 
-      {/* Interactive Point Readout Bar */}
-      <div className="mt-4 flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-[#E5E0D5] bg-[#F5F2EB]/70 px-4 py-2 text-xs">
-        <span className="font-mono-tech font-bold text-[#161815]">
-          Pukul {activePoint.waktu} WIB
-        </span>
-        <div className="flex flex-wrap items-center gap-4">
-          <span>
-            Wadah B:{' '}
-            <strong className="font-mono-tech text-[#161815]">
-              {activePoint[keyB]}
-              {unit}
-            </strong>
+      {/* Slim Single-line Readout Strip */}
+      {activePoint && (
+        <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-b border-[#EFECE4] pb-2.5 text-xs">
+          <span className="font-medium text-[#555852] tabular-nums">
+            Pukul <span className="font-semibold text-[#161815]">{activePoint.waktu}</span> WIB
           </span>
-          <span>
-            Wadah A:{' '}
-            <strong className="font-mono-tech text-[#C58315]">
-              {activePoint[keyA]}
-              {unit}
-            </strong>
-          </span>
-          {keyOutdoor && showOutdoor && (
-            <span>
-              Luar BMKG:{' '}
-              <strong className="font-mono-tech text-[#27374D]">
-                {activePoint[keyOutdoor]}
+          <div className="flex flex-wrap items-center gap-4 tabular-nums">
+            <span className="inline-flex items-center gap-1.5 text-[#555852]">
+              <span className="h-1.5 w-1.5 rounded-full bg-[#C58315]" />
+              B:{' '}
+              <strong className="font-bold text-[#9A630A]">
+                {activePoint[keyB]}
                 {unit}
               </strong>
             </span>
-          )}
+            <span className="inline-flex items-center gap-1.5 text-[#555852]">
+              <span className="h-1.5 w-1.5 rounded-full bg-[#161815]" />
+              A:{' '}
+              <strong className="font-bold text-[#161815]">
+                {activePoint[keyA]}
+                {unit}
+              </strong>
+            </span>
+            {keyOutdoor && showOutdoor && (
+              <span className="inline-flex items-center gap-1.5 text-[#555852]">
+                <span className="h-1.5 w-1.5 rounded-full bg-[#526D82]" />
+                BMKG:{' '}
+                <strong className="font-bold text-[#27374D]">
+                  {activePoint[keyOutdoor]}
+                  {unit}
+                </strong>
+              </span>
+            )}
+          </div>
         </div>
-      </div>
+      )}
 
       {/* SVG Chart */}
       <div className="mt-3">
         <svg
           viewBox={`0 0 ${width} ${height}`}
-          className="h-52 w-full overflow-visible"
+          className="h-56 w-full overflow-visible select-none"
           role="img"
           aria-label={title}
+          onMouseLeave={() => setIsHovering(false)}
         >
           <defs>
             <linearGradient id={areaGradId} x1="0" y1="0" x2="0" y2="1">
-              <stop offset="0%" stopColor="#161815" stopOpacity="0.16" />
+              <stop offset="0%" stopColor="#C58315" stopOpacity="0.16" />
               <stop offset="100%" stopColor="#F5F2EB" stopOpacity="0.0" />
             </linearGradient>
           </defs>
 
-          {/* Horizontal Y ticks */}
+          {/* Subtle Horizontal Gridlines */}
           {yTicks.map((tick) => {
             const y = getY(tick);
             return (
               <g key={tick}>
-                <line
-                  x1={padX}
-                  y1={y}
-                  x2={width - padX}
-                  y2={y}
-                  stroke="#E5E0D5"
-                  strokeDasharray="3 3"
-                />
+                <line x1={padX} y1={y} x2={width - padX} y2={y} stroke="#EFECE4" strokeWidth="1" />
                 <text
-                  x={padX - 8}
-                  y={y + 4}
+                  x={padX - 10}
+                  y={y + 3.5}
                   textAnchor="end"
-                  className="fill-[#555852] text-[10px] font-semibold"
+                  className="fill-[#8A867C] text-[10px] font-medium tabular-nums"
                 >
                   {tick}
                   {unit}
@@ -184,31 +201,32 @@ export default function TelemetryChart({
             );
           })}
 
-          {/* Ambang RH Horizontal */}
+          {/* Ambang RH Zone & Line */}
           {thresholdY !== null && (
             <g>
               <rect
                 x={padX}
-                y={padY - 4}
+                y={padTop - 4}
                 width={width - 2 * padX}
-                height={Math.max(0, thresholdY - (padY - 4))}
-                fill="#C58315"
-                fillOpacity="0.06"
+                height={Math.max(0, thresholdY - (padTop - 4))}
+                fill="#C05621"
+                fillOpacity="0.05"
               />
               <line
                 x1={padX}
                 y1={thresholdY}
                 x2={width - padX}
                 y2={thresholdY}
-                stroke="#C58315"
-                strokeWidth="1.5"
-                strokeDasharray="5 4"
+                stroke="#C05621"
+                strokeWidth="1.25"
+                strokeDasharray="4 4"
+                strokeOpacity="0.75"
               />
               <text
                 x={width - padX}
-                y={thresholdY - 5}
+                y={thresholdY - 6}
                 textAnchor="end"
-                className="fill-[#C58315] text-[10px] font-bold"
+                className="fill-[#C05621] text-[10px] font-semibold tabular-nums"
               >
                 Ambang {threshold}
                 {unit}
@@ -222,63 +240,74 @@ export default function TelemetryChart({
               d={pathOut}
               fill="none"
               stroke="#526D82"
-              strokeWidth="2"
+              strokeWidth="1.75"
               strokeDasharray="4 4"
-              opacity="0.8"
+              opacity="0.7"
             />
           )}
 
           {/* Wadah A Curve */}
-          <path d={pathA} fill="none" stroke="#C58315" strokeWidth="2.5" strokeLinecap="round" />
+          <path d={pathA} fill="none" stroke="#161815" strokeWidth="2.1" strokeLinecap="round" strokeOpacity="0.78" />
 
-          {/* Wadah B Area & Main Curve */}
+          {/* Wadah B Area & Smooth Curve */}
           <path d={areaB} fill={`url(#${areaGradId})`} />
-          <path d={pathB} fill="none" stroke="#161815" strokeWidth="3" strokeLinecap="round" />
+          <path d={pathB} fill="none" stroke="#C58315" strokeWidth="2.75" strokeLinecap="round" />
 
           {/* Vertical Active Cursor Line */}
-          <line
-            x1={getX(activeIdx)}
-            y1={padY - 4}
-            x2={getX(activeIdx)}
-            y2={height - padY}
-            stroke="#161815"
-            strokeOpacity="0.25"
-            strokeDasharray="3 3"
-          />
+          {data.length > 0 && (
+            <line
+              x1={activeX}
+              y1={padTop - 4}
+              x2={activeX}
+              y2={height - padBottom}
+              stroke="#8A867C"
+              strokeOpacity="0.45"
+              strokeDasharray="3 3"
+            />
+          )}
 
           {/* Interactive Data Points + Ventilation Action Markers */}
           {data.map((d, i) => {
             const cx = getX(i);
             const cyB = coordsB[i].y;
             const cyA = coordsA[i].y;
-            const isActive = i === activeIdx;
+            const isActive = i === safeIdx;
+            const showLabel = i % labelStride === 0 || i === data.length - 1 || isActive;
 
             return (
-              <g key={`${d.id ?? i}-${d.waktu}`} className="cursor-pointer" onClick={() => setActiveIdx(i)}>
+              <g
+                key={`${d.id ?? i}-${d.waktu}`}
+                className="cursor-pointer"
+                onMouseEnter={() => {
+                  setActiveIdx(i);
+                  setIsHovering(true);
+                }}
+                onClick={() => setActiveIdx(i)}
+              >
                 <rect
                   x={cx - 22}
-                  y={padY - 8}
+                  y={padTop - 8}
                   width={44}
-                  height={height - padY}
+                  height={height - padTop}
                   fill="transparent"
                 />
 
                 {/* Penanda aksi buka/tutup Wadah B dari sheet aksi */}
                 {showVentMarkers && d.aksiB && (
-                  <g transform={`translate(${cx}, ${padY - 12})`}>
+                  <g transform={`translate(${cx}, ${padTop - 12})`}>
                     <rect
-                      x="-20"
-                      y="-10"
-                      width="40"
+                      x="-21"
+                      y="-9"
+                      width="42"
                       height="16"
                       rx="8"
-                      fill={d.aksiB === 'Buka' ? '#161815' : '#526D82'}
+                      fill={d.aksiB === 'Buka' ? '#C58315' : '#161815'}
                     />
                     <text
                       x="0"
-                      y="1"
+                      y="2"
                       textAnchor="middle"
-                      className="fill-white text-[9px] font-bold"
+                      className="fill-white text-[8.5px] font-semibold"
                     >
                       B:{d.aksiB}
                     </text>
@@ -288,33 +317,60 @@ export default function TelemetryChart({
                 <circle
                   cx={cx}
                   cy={cyA}
-                  r={isActive ? 5 : 3}
-                  fill="#C58315"
-                  stroke="#fff"
+                  r={isActive ? 4.5 : 2.75}
+                  fill="#161815"
+                  stroke="#FFFFFF"
                   strokeWidth="1.5"
                 />
                 <circle
                   cx={cx}
                   cy={cyB}
-                  r={isActive ? 6 : 3.5}
-                  fill="#161815"
-                  stroke="#fff"
+                  r={isActive ? 5.5 : 3.25}
+                  fill="#C58315"
+                  stroke="#FFFFFF"
                   strokeWidth="2"
                 />
 
-                <text
-                  x={cx}
-                  y={height - 4}
-                  textAnchor="middle"
-                  className={`text-[10px] ${
-                    isActive ? 'fill-[#161815] font-extrabold' : 'fill-[#555852] font-medium'
-                  }`}
-                >
-                  {d.waktu}
-                </text>
+                {showLabel && (
+                  <text
+                    x={cx}
+                    y={height - 5}
+                    textAnchor="middle"
+                    className={`text-[10px] tabular-nums ${
+                      isActive ? 'fill-[#161815] font-bold' : 'fill-[#8A867C] font-medium'
+                    }`}
+                  >
+                    {d.waktu}
+                  </text>
+                )}
               </g>
             );
           })}
+
+          {/* Floating Interactive Tooltip on Hover */}
+          {isHovering && activePoint && (
+            <g transform={`translate(${tooltipX}, 4)`} className="pointer-events-none">
+              <rect
+                x="0"
+                y="0"
+                width={tooltipW}
+                height="24"
+                rx="12"
+                fill="#161815"
+                fillOpacity="0.94"
+              />
+              <text
+                x={tooltipW / 2}
+                y="15.5"
+                textAnchor="middle"
+                className="fill-white text-[10px] font-semibold tabular-nums"
+              >
+                {activePoint.waktu} · B {activePoint[keyB]}
+                {unit} · A {activePoint[keyA]}
+                {unit}
+              </text>
+            </g>
+          )}
         </svg>
       </div>
     </article>

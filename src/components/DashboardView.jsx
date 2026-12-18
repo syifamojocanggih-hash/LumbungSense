@@ -468,52 +468,76 @@ export default function DashboardView({ user, onLogout, locationState, onDetectL
     }
   }
 
+  const activeNavItem = NAV_ITEMS.find((item) => item.id === activeTab) || NAV_ITEMS[0];
+
   return (
     <div className="flex min-h-screen bg-[#F5F2EB] font-sans text-[#161815] antialiased">
       {/* Sidebar Desktop (5 Menu) */}
       <aside
         aria-label="Navigasi dashboard"
-        className="hidden shrink-0 flex-col justify-between border-r border-[#E5E0D5] bg-[#FBF9F5] p-5 text-[#161815] shadow-[2px_0_10px_rgba(22,24,21,0.04)] md:sticky md:top-0 md:flex md:h-screen md:w-64"
+        className="hidden shrink-0 flex-col justify-between border-r border-[#E5E0D5] bg-[#FBF9F5] px-4 py-5 text-[#161815] md:sticky md:top-0 md:flex md:h-screen md:w-60"
       >
-        <div className="space-y-6">
-          <div className="flex items-center gap-2.5 px-2">
-            <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-[#C58315] text-xs font-black text-white">
+        <div className="space-y-7">
+          <div className="flex items-center gap-2.5 px-2.5">
+            <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-gradient-to-br from-[#D28E1C] to-[#B5750D] text-xs font-extrabold text-white shadow-[0_2px_8px_rgba(197,131,21,0.28)]">
               LS
             </span>
-            <span className="text-lg font-extrabold tracking-tight text-[#161815]">
-              LumbungSense
-            </span>
+            <div className="leading-tight">
+              <span className="block text-[15px] font-bold tracking-tight text-[#161815]">
+                LumbungSense
+              </span>
+              <span className="block text-[10px] font-medium text-[#555852]">
+                AIoT Mikro-Iklim
+              </span>
+            </div>
           </div>
 
-          <nav className="space-y-1.5" aria-label="Menu utama dashboard">
-            {NAV_ITEMS.map((item) => {
-              const isActive = activeTab === item.id;
-              return (
-                <button
-                  key={item.id}
-                  type="button"
-                  onClick={() => setActiveTab(item.id)}
-                  className={`flex w-full items-center gap-3 rounded-xl px-3.5 py-3 text-left text-xs transition-all duration-200 ${
-                    isActive
-                      ? 'border border-[#DFC99E] bg-[#F3E9D6] font-extrabold text-[#161815] shadow-xs'
-                      : 'border border-transparent font-semibold text-[#555852] hover:bg-[#F5F2EB] hover:text-[#161815]'
-                  }`}
-                >
-                  <span className={isActive ? 'text-[#161815]' : 'text-[#555852]'}>
-                    <SidebarIcon id={item.id} />
-                  </span>
-                  <span>{item.label}</span>
-                </button>
-              );
-            })}
-          </nav>
+          <div className="space-y-2">
+            <p className="px-3 text-[10px] font-semibold uppercase tracking-wider text-[#8A867C]">
+              Menu Utama
+            </p>
+            <nav className="space-y-1" aria-label="Menu utama dashboard">
+              {NAV_ITEMS.map((item) => {
+                const isActive = activeTab === item.id;
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={() => setActiveTab(item.id)}
+                    className={`group relative flex w-full cursor-pointer items-center gap-3 rounded-xl px-3 py-2.5 text-left text-[13px] transition-all duration-150 ${
+                      isActive
+                        ? 'bg-[#FFF9EE] font-semibold text-[#9A630A]'
+                        : 'font-medium text-[#555852] hover:bg-[#F5F2EB] hover:text-[#161815]'
+                    }`}
+                  >
+                    {isActive && (
+                      <span
+                        aria-hidden="true"
+                        className="absolute left-0 top-2 bottom-2 w-1 rounded-r-full bg-[#C58315]"
+                      />
+                    )}
+                    <span
+                      className={
+                        isActive
+                          ? 'text-[#C58315]'
+                          : 'text-[#8A867C] transition-colors group-hover:text-[#161815]'
+                      }
+                    >
+                      <SidebarIcon id={item.id} />
+                    </span>
+                    <span>{item.label}</span>
+                  </button>
+                );
+              })}
+            </nav>
+          </div>
         </div>
 
         <div className="border-t border-[#E5E0D5] pt-4">
           <button
             type="button"
             onClick={onLogout}
-            className="flex w-full items-center gap-2 rounded-xl px-3 py-2.5 text-xs font-bold text-[#555852] transition-colors hover:bg-[#F5F2EB] hover:text-red-700"
+            className="flex w-full cursor-pointer items-center gap-2.5 rounded-xl px-3 py-2.5 text-xs font-semibold text-[#555852] transition-colors hover:bg-[#F5F2EB] hover:text-red-700"
           >
             <svg className="h-4 w-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
               <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4" />
@@ -527,9 +551,23 @@ export default function DashboardView({ user, onLogout, locationState, onDetectL
 
       {/* Kolom Konten */}
       <div className="flex min-w-0 flex-1 flex-col">
-        <header className="sticky top-0 z-20 flex h-16 items-center justify-between border-b border-[#E5E0D5] bg-[#FBF9F5]/95 px-4 backdrop-blur-md sm:px-6 lg:px-7">
-          <div className="flex items-center gap-2.5">
-            <span className="text-base font-black text-[#161815] md:hidden">LumbungSense.</span>
+        <header className="sticky top-0 z-20 flex h-16 items-center justify-between border-b border-[#E5E0D5] bg-[#FBF9F5]/95 px-4 backdrop-blur-md sm:px-6 lg:px-8">
+          <div className="flex items-center gap-3">
+            <span className="flex items-center gap-2 text-base font-bold tracking-tight text-[#161815] md:hidden">
+              <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-gradient-to-br from-[#D28E1C] to-[#B5750D] text-[10px] font-extrabold text-white">
+                LS
+              </span>
+              LumbungSense
+            </span>
+            <div className="hidden items-center gap-2.5 md:flex">
+              <h1 className="text-sm font-bold tracking-tight text-[#161815]">
+                {activeNavItem.label}
+              </h1>
+              <span className="inline-flex items-center gap-1.5 rounded-full border border-[#E8C98E] bg-[#FFF9EE] px-2.5 py-0.5 text-[11px] font-semibold text-[#9A630A]">
+                <span className="h-1.5 w-1.5 rounded-full bg-[#C58315]" />
+                {dataset.sourceLabel}
+              </span>
+            </div>
           </div>
 
           <div className="flex items-center gap-2.5">
@@ -543,9 +581,14 @@ export default function DashboardView({ user, onLogout, locationState, onDetectL
             <button
               type="button"
               onClick={() => fileInputRef.current?.click()}
-              className="hidden min-h-[38px] items-center rounded-full border border-[#D4CEC0] bg-white px-4 text-xs font-bold text-[#161815] hover:border-[#161815] sm:inline-flex"
+              className="hidden min-h-[36px] cursor-pointer items-center gap-1.5 rounded-full border border-[#D4CEC0] bg-white px-4 text-xs font-semibold text-[#161815] shadow-2xs transition-all hover:border-[#161815] hover:bg-[#F5F2EB]/60 active:scale-[0.98] sm:inline-flex"
             >
-              Impor CSV
+              <svg className="h-3.5 w-3.5 text-[#555852]" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+                <polyline points="17 8 12 3 7 8" />
+                <line x1="12" y1="3" x2="12" y2="15" />
+              </svg>
+              <span>Impor CSV</span>
             </button>
 
             <div ref={profileRef} className="relative">
@@ -553,28 +596,41 @@ export default function DashboardView({ user, onLogout, locationState, onDetectL
                 type="button"
                 onClick={() => setProfileOpen((p) => !p)}
                 aria-expanded={profileOpen}
-                className="flex items-center gap-2 rounded-full border border-[#E5E0D5] bg-white py-1 pr-3.5 pl-1 hover:border-[#161815]"
+                className="flex cursor-pointer items-center gap-2 rounded-full border border-[#E5E0D5] bg-white py-1 pr-3 pl-1 shadow-2xs transition-all hover:border-[#161815] active:scale-[0.98]"
               >
-                <span className="flex h-8 w-8 items-center justify-center rounded-full bg-[#161815] text-xs font-bold text-white">
+                <span className="flex h-7 w-7 items-center justify-center rounded-full bg-[#161815] text-xs font-bold text-white">
                   {initial}
                 </span>
-                <span className="hidden text-xs font-bold text-[#161815] sm:inline">
+                <span className="hidden text-xs font-semibold text-[#161815] sm:inline">
                   {user.name}
                 </span>
+                <svg className="hidden h-3.5 w-3.5 text-[#8A867C] sm:block" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                  <polyline points="6 9 12 15 18 9" />
+                </svg>
               </button>
 
               {profileOpen && (
-                <div className="absolute top-full right-0 z-40 mt-2 w-52 rounded-2xl border border-[#E5E0D5] bg-white p-2 shadow-xl">
-                  <div className="border-b border-[#E5E0D5] px-3 py-2">
+                <div className="absolute top-full right-0 z-40 mt-2 w-56 rounded-2xl border border-[#E5E0D5] bg-white p-2 shadow-[0_10px_25px_rgba(22,24,21,0.08)]">
+                  <div className="border-b border-[#EFECE4] px-3 py-2.5">
                     <p className="truncate text-xs font-bold text-[#161815]">{user.name}</p>
                     <p className="truncate text-[11px] text-[#555852]">{user.email}</p>
                   </div>
                   <button
                     type="button"
-                    onClick={onLogout}
-                    className="mt-1 flex w-full rounded-xl px-3 py-2 text-left text-xs font-bold text-red-700 hover:bg-red-50"
+                    onClick={() => {
+                      setProfileOpen(false);
+                      fileInputRef.current?.click();
+                    }}
+                    className="mt-1 flex w-full cursor-pointer items-center rounded-xl px-3 py-2 text-left text-xs font-semibold text-[#343631] hover:bg-[#F5F2EB] sm:hidden"
                   >
-                    Keluar
+                    Impor CSV
+                  </button>
+                  <button
+                    type="button"
+                    onClick={onLogout}
+                    className="mt-1 flex w-full cursor-pointer items-center rounded-xl px-3 py-2 text-left text-xs font-semibold text-red-700 hover:bg-red-50"
+                  >
+                    Keluar dari Sesi
                   </button>
                 </div>
               )}
@@ -582,115 +638,171 @@ export default function DashboardView({ user, onLogout, locationState, onDetectL
           </div>
         </header>
 
-        <main className="mx-auto w-full max-w-7xl flex-1 space-y-6 p-4 pb-24 sm:p-6 md:pb-8 lg:p-7">
+        <main className="mx-auto w-full max-w-7xl flex-1 space-y-6 p-4 pb-24 sm:p-6 md:pb-10 lg:p-8">
           {dataError && (
-            <div role="alert" className="rounded-2xl border border-[#C05621]/40 bg-[#FFF5F0] px-5 py-3 text-xs font-bold text-[#C05621]">
+            <div
+              role="alert"
+              className="rounded-2xl border border-[#C05621]/30 bg-[#FFF5F0] px-5 py-3.5 text-xs font-semibold text-[#C05621]"
+            >
               {dataError}
             </div>
           )}
 
           {isLoadingData && (
-            <div role="status" className="rounded-3xl border border-[#E5E0D5] bg-white p-6 text-sm font-bold text-[#161815]">
+            <div
+              role="status"
+              className="rounded-2xl border border-[#E5E0D5] bg-white p-5 text-sm font-semibold text-[#161815] shadow-[0_1px_3px_rgba(22,24,21,0.03)]"
+            >
               Memuat dan memvalidasi data sensor...
             </div>
           )}
 
           {activeTab === 'live' && latest && metrics && (
             <>
-              <section aria-label="Panel status saat ini" className="space-y-4">
+              <section aria-label="Panel status saat ini" className="space-y-6">
+                {/* Banner Saran Aksi */}
                 <div
-                  className={`flex flex-col justify-between gap-4 rounded-3xl border p-5 shadow-xs sm:flex-row sm:items-center sm:p-6 ${
-                    shouldOpenB ? 'border-[#C58315] bg-[#FFF9EE]' : 'border-[#E5E0D5] bg-white'
+                  className={`flex flex-col justify-between gap-4 rounded-2xl border px-5 py-4 shadow-[0_1px_3px_rgba(22,24,21,0.03)] sm:flex-row sm:items-center sm:px-6 sm:py-5 ${
+                    shouldOpenB
+                      ? 'border-[#E8C98E] bg-[#FFF9EE]'
+                      : 'border-[#E5E0D5] bg-white'
                   }`}
                 >
-                  <div className="space-y-1.5">
-                    <div className="flex flex-wrap items-center gap-2">
+                  <div className="min-w-0 space-y-1.5">
+                    <div className="flex flex-wrap items-center gap-2.5">
                       <span
-                        className={`rounded-full px-3.5 py-1 text-xs font-extrabold ${
-                          shouldOpenB ? 'bg-[#C58315] text-white' : 'bg-[#161815] text-white'
+                        className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-[11px] font-bold tracking-wide ${
+                          shouldOpenB
+                            ? 'border-[#C58315] bg-[#C58315] text-white'
+                            : 'border-[#E8C98E] bg-[#FFF9EE] text-[#9A630A]'
                         }`}
                       >
+                        <span
+                          className={`h-1.5 w-1.5 rounded-full ${
+                            shouldOpenB ? 'bg-white' : 'bg-[#C58315]'
+                          }`}
+                        />
                         SARAN WADAH B: {saranLabel}
                       </span>
-                      <span className="font-mono-tech text-[11px] font-semibold text-[#555852]">
-                        Update: {latest.waktu} · Ambang {rhAmbang}%
+                      <span className="text-xs font-medium text-[#555852] tabular-nums">
+                        Update {latest.waktu} · Ambang {rhAmbang}%
                       </span>
                     </div>
-                    <p className="text-sm font-semibold text-[#161815]">{saranAlasan}</p>
+                    <p className="text-sm font-medium text-[#343631]">{saranAlasan}</p>
                   </div>
 
-                  <div className="flex flex-wrap gap-2">
+                  <div className="flex shrink-0 flex-wrap items-center gap-2.5">
                     <button
                       type="button"
                       onClick={() => setActiveTab('ai')}
-                      className="min-h-[42px] rounded-full border border-[#D4CEC0] bg-white px-4 text-xs font-bold text-[#161815] hover:bg-[#F5F2EB]"
+                      className="inline-flex min-h-[40px] cursor-pointer items-center gap-1.5 rounded-full border border-[#D4CEC0] bg-white px-4 text-xs font-semibold text-[#161815] shadow-2xs transition-all hover:border-[#161815] hover:bg-[#F5F2EB]/60 active:scale-[0.98]"
                     >
-                      Lihat Prediksi AI
+                      <svg className="h-3.5 w-3.5 text-[#C58315]" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
+                        <path d="M4 19h16M7 15V9m5 6V5m5 10v-4" />
+                      </svg>
+                      <span>Lihat Prediksi AI</span>
                     </button>
                     <button
                       type="button"
                       onClick={() => setActiveTab('aksi')}
-                      className="min-h-[42px] rounded-full bg-[#161815] px-5 text-xs font-bold text-white hover:bg-[#C58315]"
+                      className="inline-flex min-h-[40px] cursor-pointer items-center gap-1.5 rounded-full bg-gradient-to-b from-[#262924] to-[#161815] px-5 text-xs font-semibold text-white shadow-[0_2px_10px_rgba(22,24,21,0.16)] transition-all hover:from-[#D28E1C] hover:to-[#B5750D] hover:shadow-[0_4px_14px_rgba(197,131,21,0.28)] active:scale-[0.98]"
                     >
-                      Catat Aksi
+                      <svg className="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2">
+                        <path d="M12 5v14M5 12h14" />
+                      </svg>
+                      <span>Catat Aksi</span>
                     </button>
                   </div>
                 </div>
 
-                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
-                  <article className="flex flex-col justify-between rounded-3xl border border-[#E5E0D5] bg-white p-5 shadow-xs">
-                    <div className="flex items-center justify-between">
-                      <span className="text-xs font-bold text-[#555852]">Wadah A (Kontrol)</span>
-                      <span className="text-[11px] font-semibold text-[#555852]">{latest.waktu}</span>
+                {/* 4 Kartu Metrik Utama (KPI Cards) */}
+                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 sm:gap-5 xl:grid-cols-4">
+                  {/* Wadah A (Kontrol) */}
+                  <article className="flex flex-col justify-between rounded-2xl border border-[#E5E0D5] bg-white p-5 shadow-[0_1px_3px_rgba(22,24,21,0.03),0_4px_12px_rgba(22,24,21,0.02)]">
+                    <div className="flex min-h-[26px] items-center justify-between gap-2">
+                      <span className="text-xs font-semibold text-[#555852]">Wadah A (Kontrol)</span>
+                      <span className="text-[11px] font-medium text-[#8A867C] tabular-nums">
+                        {latest.waktu}
+                      </span>
                     </div>
-                    <div className="mt-3 flex items-baseline justify-between">
-                      <span className="font-mono-tech text-3xl font-black text-[#161815]">
+                    <div className="mt-4 flex items-baseline justify-between gap-2">
+                      <span className="text-3xl font-bold tracking-tight text-[#161815] tabular-nums">
                         {latest.rhA}%
                       </span>
-                      <span className="font-mono-tech text-sm font-bold text-[#555852]">
+                      <span className="text-sm font-semibold text-[#555852] tabular-nums">
                         {latest.suhuA}°C
                       </span>
                     </div>
-                    <p className="mt-3 border-t border-[#F5F2EB] pt-2.5 text-[11px] font-bold text-[#555852]">
-                      {latest.rhA > rhAmbang ? 'Melewati ambang RH' : 'Di bawah ambang RH'}
-                    </p>
+                    <div className="mt-4 flex items-center gap-2 border-t border-[#EFECE4] pt-3 text-xs">
+                      <span
+                        className={`h-2 w-2 shrink-0 rounded-full ${
+                          latest.rhA > rhAmbang ? 'bg-[#C05621]' : 'bg-emerald-600'
+                        }`}
+                      />
+                      <span
+                        className={`font-medium ${
+                          latest.rhA > rhAmbang ? 'text-[#C05621]' : 'text-[#555852]'
+                        }`}
+                      >
+                        {latest.rhA > rhAmbang ? 'Melewati ambang RH' : 'Di bawah ambang RH'}
+                      </span>
+                    </div>
                   </article>
 
-                  <article className="flex flex-col justify-between rounded-3xl border-2 border-[#161815] bg-white p-5 shadow-xs">
-                    <div className="flex items-center justify-between">
-                      <span className="text-xs font-bold text-[#161815]">Wadah B (Perlakuan)</span>
-                      <span className="text-[11px] font-semibold text-[#555852]">{latest.waktu}</span>
+                  {/* Wadah B (Perlakuan) */}
+                  <article className="flex flex-col justify-between rounded-2xl border border-[#E8C98E] bg-white p-5 shadow-[0_1px_3px_rgba(197,131,21,0.07),0_4px_12px_rgba(22,24,21,0.02)]">
+                    <div className="flex min-h-[26px] items-center justify-between gap-2">
+                      <span className="inline-flex items-center gap-2 text-xs font-semibold text-[#9A630A]">
+                        <span className="h-2 w-2 rounded-full bg-[#C58315]" />
+                        <span>Wadah B (Perlakuan)</span>
+                      </span>
+                      <span className="text-[11px] font-medium text-[#8A867C] tabular-nums">
+                        {latest.waktu}
+                      </span>
                     </div>
-                    <div className="mt-3 flex items-baseline justify-between">
-                      <span className="font-mono-tech text-3xl font-black text-[#161815]">
+                    <div className="mt-4 flex items-baseline justify-between gap-2">
+                      <span className="text-3xl font-bold tracking-tight text-[#161815] tabular-nums">
                         {latest.rhB}%
                       </span>
-                      <span className="font-mono-tech text-sm font-bold text-[#555852]">
+                      <span className="text-sm font-semibold text-[#555852] tabular-nums">
                         {latest.suhuB}°C
                       </span>
                     </div>
-                    <p className="mt-3 border-t border-[#F5F2EB] pt-2.5 text-[11px] font-bold text-[#161815]">
-                      LED NodeMCU: {latest.ledOn ? 'Menyala' : 'Padam'}
-                    </p>
+                    <div className="mt-4 flex items-center justify-between gap-2 border-t border-[#EFECE4] pt-3 text-xs">
+                      <span className="font-medium text-[#555852]">LED NodeMCU</span>
+                      <span
+                        className={`inline-flex items-center gap-1.5 font-semibold ${
+                          latest.ledOn ? 'text-[#9A630A]' : 'text-[#555852]'
+                        }`}
+                      >
+                        <span
+                          className={`h-1.5 w-1.5 rounded-full ${
+                            latest.ledOn ? 'bg-[#C58315]' : 'bg-[#D4CEC0]'
+                          }`}
+                        />
+                        {latest.ledOn ? 'Menyala' : 'Padam'}
+                      </span>
+                    </div>
                   </article>
 
-                  <article className="flex flex-col justify-between rounded-3xl border border-[#E5E0D5] bg-white p-5 shadow-xs">
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="text-xs font-bold text-[#555852]">Prakiraan BMKG</span>
-                      <div className="flex items-center gap-2">
+                  {/* Prakiraan BMKG */}
+                  <article className="flex flex-col justify-between rounded-2xl border border-[#E5E0D5] bg-white p-5 shadow-[0_1px_3px_rgba(22,24,21,0.03),0_4px_12px_rgba(22,24,21,0.02)]">
+                    <div className="flex min-h-[26px] items-center justify-between gap-2">
+                      <span className="text-xs font-semibold text-[#555852]">Prakiraan BMKG</span>
+                      <div className="flex items-center gap-1.5">
                         {onDetectLocation && (
                           <button
                             type="button"
                             onClick={onDetectLocation}
-                            className="text-[11px] font-bold text-[#555852] hover:text-[#161815] hover:underline"
+                            className="cursor-pointer rounded-full border border-[#E5E0D5] bg-[#FBF9F5] px-2.5 py-0.5 text-[11px] font-semibold text-[#555852] transition-colors hover:border-[#161815] hover:text-[#161815] active:scale-[0.97]"
                           >
-                            {locationState?.status === 'locating' ? 'Mendeteksi...' : 'Lokasi Saya'}
+                            {locationState?.status === 'locating' ? 'Deteksi...' : 'Lokasi Saya'}
                           </button>
                         )}
                         <button
                           type="button"
                           onClick={() => fetchBmkgForecast()}
-                          className="text-[11px] font-bold text-[#C58315] hover:underline"
+                          className="cursor-pointer rounded-full border border-[#E8C98E] bg-[#FFF9EE] px-2.5 py-0.5 text-[11px] font-semibold text-[#9A630A] transition-colors hover:bg-[#FBF3E2] active:scale-[0.97]"
                         >
                           {bmkgState.status === 'loading' ? 'Memuat...' : 'Perbarui'}
                         </button>
@@ -698,43 +810,52 @@ export default function DashboardView({ user, onLogout, locationState, onDetectL
                     </div>
                     {bmkg && (
                       <>
-                        <div className="mt-3 flex items-baseline justify-between">
-                          <span className="font-mono-tech text-3xl font-black text-[#161815]">
+                        <div className="mt-4 flex items-baseline justify-between gap-2">
+                          <span className="text-3xl font-bold tracking-tight text-[#161815] tabular-nums">
                             {bmkg.rhLuar}%
                           </span>
-                          <span className="font-mono-tech text-sm font-bold text-[#555852]">
+                          <span className="text-sm font-semibold text-[#555852] tabular-nums">
                             {bmkg.suhuLuar}°C
                           </span>
                         </div>
-                        <p className="mt-1 truncate text-[11px] font-semibold text-[#161815]" title={locationLabel || bmkg.locationLabel || adm4}>
-                          {locationLabel || bmkg.locationLabel || (adm4 ? `Wilayah ${adm4}` : 'Lokasi contoh')}
-                        </p>
-                        <p className="mt-2 border-t border-[#F5F2EB] pt-2 text-[11px] font-semibold text-[#555852]">
-                          {bmkg.hujan ? 'Hujan' : 'Tidak hujan'} · Usia data {bmkgAgeMinutes} mnt
-                          {bmkg.isStale ? ' (Perlu pembaruan)' : ''}
-                        </p>
+                        <div className="mt-4 flex items-center justify-between gap-2 border-t border-[#EFECE4] pt-3 text-xs">
+                          <span
+                            className="truncate font-medium text-[#343631]"
+                            title={locationLabel || bmkg.locationLabel || adm4}
+                          >
+                            {locationLabel || bmkg.locationLabel || (adm4 ? `Wilayah ${adm4}` : 'Lokasi contoh')}
+                          </span>
+                          <span className="shrink-0 font-medium text-[#555852] tabular-nums">
+                            {bmkg.hujan ? 'Hujan' : 'Tidak hujan'} · {bmkgAgeMinutes} mnt
+                            {bmkg.isStale ? ' (Stale)' : ''}
+                          </span>
+                        </div>
                       </>
                     )}
                   </article>
 
-                  <article className="flex flex-col justify-between rounded-3xl border border-[#E5E0D5] bg-white p-5 shadow-xs">
-                    <div className="flex items-center justify-between">
-                      <span className="text-xs font-bold text-[#555852]">Status Sistem Node</span>
-                      <span className="text-[11px] font-bold text-[#161815]">
+                  {/* Status Sistem Node */}
+                  <article className="flex flex-col justify-between rounded-2xl border border-[#E5E0D5] bg-white p-5 shadow-[0_1px_3px_rgba(22,24,21,0.03),0_4px_12px_rgba(22,24,21,0.02)]">
+                    <div className="flex min-h-[26px] items-center justify-between gap-2">
+                      <span className="text-xs font-semibold text-[#555852]">Status Sistem Node</span>
+                      <span className="rounded-full bg-[#F5F2EB] px-2.5 py-0.5 text-[11px] font-semibold text-[#343631] tabular-nums">
                         {rows.length} baris
                       </span>
                     </div>
-                    <div className="mt-3 flex items-baseline justify-between">
-                      <span className="font-mono-tech text-2xl font-black text-[#161815]">
+                    <div className="mt-4 flex items-baseline justify-between gap-2">
+                      <span className="text-2xl font-bold tracking-tight text-[#161815] tabular-nums sm:text-[26px]">
                         {latest.rssi !== null ? `${latest.rssi} dBm` : 'N/A'}
                       </span>
-                      <span className="font-mono-tech text-xs font-bold text-[#555852]">
+                      <span className="text-sm font-semibold text-[#555852] tabular-nums">
                         Up {formatUptime(latest.uptimeSec)}
                       </span>
                     </div>
-                    <p className="mt-3 border-t border-[#F5F2EB] pt-2.5 text-[11px] font-semibold text-[#555852]">
-                      Sampel terakhir: {latest.waktu}
-                    </p>
+                    <div className="mt-4 flex items-center justify-between gap-2 border-t border-[#EFECE4] pt-3 text-xs">
+                      <span className="font-medium text-[#555852]">Sampel terakhir</span>
+                      <span className="font-semibold text-[#161815] tabular-nums">
+                        {latest.waktu}
+                      </span>
+                    </div>
                   </article>
                 </div>
               </section>
@@ -771,41 +892,54 @@ export default function DashboardView({ user, onLogout, locationState, onDetectL
                 </div>
               </section>
 
-              <article className="overflow-x-auto rounded-3xl border border-[#E5E0D5] bg-white shadow-xs">
-                <div className="border-b border-[#E5E0D5] px-6 py-4">
-                  <h2 className="text-base font-extrabold text-[#161815]">
+              <article className="overflow-x-auto rounded-2xl border border-[#E5E0D5] bg-white shadow-[0_1px_3px_rgba(22,24,21,0.03),0_4px_12px_rgba(22,24,21,0.02)]">
+                <div className="flex items-center justify-between border-b border-[#EFECE4] px-6 py-4">
+                  <h2 className="text-[15px] font-bold tracking-tight text-[#161815]">
                     Ringkasan Perbandingan (T1 &amp; T2)
                   </h2>
+                  <span className="text-[11px] font-medium text-[#8A867C]">
+                    {rows.length} titik pengamatan
+                  </span>
                 </div>
-                <table className="w-full min-w-[400px] border-collapse text-left text-xs sm:text-sm">
-                  <thead className="border-b border-[#E5E0D5] bg-[#F5F2EB]">
+                <table className="w-full min-w-[420px] border-collapse text-left text-xs sm:text-sm">
+                  <thead className="border-b border-[#E5E0D5] bg-[#FBF9F5] text-[11px] font-semibold uppercase tracking-wider text-[#555852]">
                     <tr>
-                      <th className="px-6 py-3 font-extrabold">Metrik</th>
-                      <th className="px-6 py-3 font-extrabold">A (Kontrol)</th>
-                      <th className="px-6 py-3 font-extrabold">B (Perlakuan)</th>
+                      <th className="px-6 py-3.5">Metrik</th>
+                      <th className="px-6 py-3.5 text-right">A (Kontrol)</th>
+                      <th className="px-6 py-3.5 text-right text-[#9A630A]">B (Perlakuan)</th>
                     </tr>
                   </thead>
-                  <tbody className="divide-y divide-[#E5E0D5]">
-                    <tr>
-                      <th scope="row" className="px-6 py-3 font-semibold">Rata-rata RH</th>
-                      <td className="font-mono-tech px-6 py-3 font-bold">{metrics.avgRhA}%</td>
-                      <td className="font-mono-tech px-6 py-3 font-bold">{metrics.avgRhB}%</td>
+                  <tbody className="divide-y divide-[#EFECE4]">
+                    <tr className="transition-colors hover:bg-[#FBF9F5]/80">
+                      <th scope="row" className="px-6 py-4 font-medium text-[#343631]">
+                        Rata-rata RH
+                      </th>
+                      <td className="px-6 py-4 text-right font-semibold text-[#161815] tabular-nums">
+                        {metrics.avgRhA}%
+                      </td>
+                      <td className="px-6 py-4 text-right font-bold text-[#9A630A] tabular-nums">
+                        {metrics.avgRhB}%
+                      </td>
                     </tr>
-                    <tr>
-                      <th scope="row" className="px-6 py-3 font-semibold">
+                    <tr className="transition-colors hover:bg-[#FBF9F5]/80">
+                      <th scope="row" className="px-6 py-4 font-medium text-[#343631]">
                         % sampel di atas ambang ({rhAmbang}%)
                       </th>
-                      <td className="font-mono-tech px-6 py-3 font-bold">{metrics.pctAboveA}%</td>
-                      <td className="font-mono-tech px-6 py-3 font-bold">{metrics.pctAboveB}%</td>
+                      <td className="px-6 py-4 text-right font-semibold text-[#161815] tabular-nums">
+                        {metrics.pctAboveA}%
+                      </td>
+                      <td className="px-6 py-4 text-right font-bold text-[#9A630A] tabular-nums">
+                        {metrics.pctAboveB}%
+                      </td>
                     </tr>
-                    <tr>
-                      <th scope="row" className="px-6 py-3 font-semibold">
+                    <tr className="transition-colors hover:bg-[#FBF9F5]/80">
+                      <th scope="row" className="px-6 py-4 font-medium text-[#343631]">
                         Aksi buka tercatat (Log Aksi)
                       </th>
-                      <td className="font-mono-tech px-6 py-3 font-bold">
+                      <td className="px-6 py-4 text-right font-semibold text-[#161815] tabular-nums">
                         {metrics.ventCountA} kali
                       </td>
-                      <td className="font-mono-tech px-6 py-3 font-bold">
+                      <td className="px-6 py-4 text-right font-bold text-[#9A630A] tabular-nums">
                         {metrics.ventCountB} kali
                       </td>
                     </tr>
@@ -841,15 +975,17 @@ export default function DashboardView({ user, onLogout, locationState, onDetectL
             <section className="space-y-6">
               <form
                 onSubmit={handleAddAction}
-                className="rounded-3xl border border-[#E5E0D5] bg-white p-6 shadow-xs"
+                className="rounded-2xl border border-[#E5E0D5] bg-white p-6 shadow-[0_1px_3px_rgba(22,24,21,0.03)]"
               >
-                <h1 className="text-lg font-black text-[#161815]">Catat Aksi Buka / Tutup</h1>
+                <h1 className="text-base font-bold tracking-tight text-[#161815]">
+                  Catat Aksi Buka / Tutup
+                </h1>
                 <div className="mt-4 grid gap-3 sm:grid-cols-4">
                   <select
                     value={nodeInput}
                     onChange={(e) => setNodeInput(e.target.value)}
                     aria-label="Pilih wadah"
-                    className="min-h-[44px] rounded-2xl border border-[#E5E0D5] bg-[#F5F2EB] px-3 text-xs font-bold"
+                    className="min-h-[42px] rounded-xl border border-[#E5E0D5] bg-[#FBF9F5] px-3.5 text-xs font-semibold text-[#161815] focus:border-[#C58315] focus:bg-white focus:outline-none"
                   >
                     <option value="Wadah A">Wadah A</option>
                     <option value="Wadah B">Wadah B</option>
@@ -858,7 +994,7 @@ export default function DashboardView({ user, onLogout, locationState, onDetectL
                     value={aksiInput}
                     onChange={(e) => setAksiInput(e.target.value)}
                     aria-label="Pilih tindakan"
-                    className="min-h-[44px] rounded-2xl border border-[#E5E0D5] bg-[#F5F2EB] px-3 text-xs font-bold"
+                    className="min-h-[42px] rounded-xl border border-[#E5E0D5] bg-[#FBF9F5] px-3.5 text-xs font-semibold text-[#161815] focus:border-[#C58315] focus:bg-white focus:outline-none"
                   >
                     <option value="BUKA">BUKA</option>
                     <option value="TUTUP">TUTUP</option>
@@ -868,25 +1004,27 @@ export default function DashboardView({ user, onLogout, locationState, onDetectL
                     value={catatanInput}
                     onChange={(e) => setCatatanInput(e.target.value)}
                     placeholder="Catatan singkat atau gangguan..."
-                    className="min-h-[44px] rounded-2xl border border-[#E5E0D5] bg-[#F5F2EB] px-3 text-xs"
+                    className="min-h-[42px] rounded-xl border border-[#E5E0D5] bg-[#FBF9F5] px-3.5 text-xs text-[#161815] placeholder:text-[#8A867C] focus:border-[#C58315] focus:bg-white focus:outline-none"
                   />
                   <button
                     type="submit"
-                    className="min-h-[44px] rounded-full bg-[#161815] text-xs font-bold text-white hover:bg-[#C58315]"
+                    className="inline-flex min-h-[42px] cursor-pointer items-center justify-center rounded-full bg-gradient-to-b from-[#262924] to-[#161815] px-5 text-xs font-semibold text-white shadow-[0_2px_10px_rgba(22,24,21,0.16)] transition-all hover:from-[#D28E1C] hover:to-[#B5750D] hover:shadow-[0_4px_14px_rgba(197,131,21,0.28)] active:scale-[0.98]"
                   >
                     Simpan Aksi
                   </button>
                 </div>
               </form>
 
-              <div className="overflow-x-auto rounded-3xl border border-[#E5E0D5] bg-white shadow-xs">
-                <div className="flex items-center justify-between border-b border-[#E5E0D5] px-6 py-4">
-                  <h2 className="text-base font-black text-[#161815]">Riwayat Aksi</h2>
+              <div className="overflow-x-auto rounded-2xl border border-[#E5E0D5] bg-white shadow-[0_1px_3px_rgba(22,24,21,0.03)]">
+                <div className="flex items-center justify-between border-b border-[#EFECE4] px-6 py-4">
+                  <h2 className="text-[15px] font-bold tracking-tight text-[#161815]">
+                    Riwayat Aksi
+                  </h2>
                   {actionLogs.length > 0 && (
                     <button
                       type="button"
                       onClick={handleExportActionsCsv}
-                      className="rounded-full border border-[#D4CEC0] px-4 py-1.5 text-xs font-bold text-[#161815] hover:bg-[#F5F2EB]"
+                      className="cursor-pointer rounded-full border border-[#D4CEC0] bg-white px-4 py-1.5 text-xs font-semibold text-[#161815] shadow-2xs transition-all hover:border-[#161815] hover:bg-[#F5F2EB]/60 active:scale-[0.98]"
                     >
                       Ekspor CSV
                     </button>
@@ -899,23 +1037,35 @@ export default function DashboardView({ user, onLogout, locationState, onDetectL
                   </p>
                 ) : (
                   <table className="w-full min-w-[540px] border-collapse text-left text-xs sm:text-sm">
-                    <thead className="border-b border-[#E5E0D5] bg-[#F5F2EB]">
+                    <thead className="border-b border-[#E5E0D5] bg-[#FBF9F5] text-[11px] font-semibold uppercase tracking-wider text-[#555852]">
                       <tr>
-                        <th className="px-5 py-3 font-bold">Waktu</th>
-                        <th className="px-5 py-3 font-bold">Wadah</th>
-                        <th className="px-5 py-3 font-bold">Aksi</th>
-                        <th className="px-5 py-3 font-bold">Pencatat</th>
-                        <th className="px-5 py-3 font-bold">Catatan</th>
+                        <th className="px-6 py-3.5">Waktu</th>
+                        <th className="px-6 py-3.5">Wadah</th>
+                        <th className="px-6 py-3.5">Aksi</th>
+                        <th className="px-6 py-3.5">Pencatat</th>
+                        <th className="px-6 py-3.5">Catatan</th>
                       </tr>
                     </thead>
-                    <tbody className="divide-y divide-[#E5E0D5]">
+                    <tbody className="divide-y divide-[#EFECE4]">
                       {actionLogs.map((row) => (
-                        <tr key={row.id}>
-                          <td className="font-mono-tech px-5 py-3 font-bold">{row.waktu}</td>
-                          <td className="px-5 py-3 font-semibold">{row.node}</td>
-                          <td className="px-5 py-3 font-bold">{row.aksi}</td>
-                          <td className="px-5 py-3 text-[#555852]">{row.pencatat}</td>
-                          <td className="px-5 py-3 text-[#555852]">{row.catatan}</td>
+                        <tr key={row.id} className="transition-colors hover:bg-[#FBF9F5]">
+                          <td className="px-6 py-3.5 font-semibold text-[#161815] tabular-nums">
+                            {row.waktu}
+                          </td>
+                          <td className="px-6 py-3.5 font-medium text-[#343631]">{row.node}</td>
+                          <td className="px-6 py-3.5">
+                            <span
+                              className={`inline-flex rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${
+                                String(row.aksi).toUpperCase().includes('BUKA')
+                                  ? 'bg-[#FFF9EE] text-[#9A630A]'
+                                  : 'bg-[#F5F2EB] text-[#555852]'
+                              }`}
+                            >
+                              {row.aksi}
+                            </span>
+                          </td>
+                          <td className="px-6 py-3.5 text-[#555852]">{row.pencatat}</td>
+                          <td className="px-6 py-3.5 text-[#555852]">{row.catatan}</td>
                         </tr>
                       ))}
                     </tbody>
@@ -928,13 +1078,15 @@ export default function DashboardView({ user, onLogout, locationState, onDetectL
           {activeTab === 'pengaturan' && (
             <form
               onSubmit={handleSaveSettings}
-              className="space-y-5 rounded-3xl border border-[#E5E0D5] bg-white p-6 shadow-xs sm:p-8"
+              className="space-y-6 rounded-2xl border border-[#E5E0D5] bg-white p-6 shadow-[0_1px_3px_rgba(22,24,21,0.03)] sm:p-8"
             >
-              <h1 className="text-lg font-black text-[#161815]">Pengaturan &amp; Koneksi Data</h1>
+              <h1 className="text-base font-bold tracking-tight text-[#161815]">
+                Pengaturan &amp; Koneksi Data
+              </h1>
 
-              <div className="grid gap-4 sm:grid-cols-2">
+              <div className="grid gap-5 sm:grid-cols-2">
                 <div>
-                  <label htmlFor="cfg-rh" className="block text-xs font-bold text-[#161815]">
+                  <label htmlFor="cfg-rh" className="block text-xs font-semibold text-[#343631]">
                     Ambang Batas RH (%)
                   </label>
                   <input
@@ -944,11 +1096,11 @@ export default function DashboardView({ user, onLogout, locationState, onDetectL
                     max={85}
                     value={rhAmbang}
                     onChange={(e) => setRhAmbang(Number(e.target.value))}
-                    className="mt-1.5 min-h-[44px] w-full rounded-2xl border border-[#E5E0D5] bg-[#F5F2EB] px-4 text-sm font-semibold"
+                    className="mt-1.5 min-h-[42px] w-full rounded-xl border border-[#E5E0D5] bg-[#FBF9F5] px-4 text-sm font-semibold text-[#161815] tabular-nums focus:border-[#C58315] focus:bg-white focus:outline-none"
                   />
                 </div>
                 <div>
-                  <label htmlFor="cfg-delta" className="block text-xs font-bold text-[#161815]">
+                  <label htmlFor="cfg-delta" className="block text-xs font-semibold text-[#343631]">
                     Selisih Minimum Delta (%)
                   </label>
                   <input
@@ -958,27 +1110,27 @@ export default function DashboardView({ user, onLogout, locationState, onDetectL
                     max={15}
                     value={deltaMin}
                     onChange={(e) => setDeltaMin(Number(e.target.value))}
-                    className="mt-1.5 min-h-[44px] w-full rounded-2xl border border-[#E5E0D5] bg-[#F5F2EB] px-4 text-sm font-semibold"
+                    className="mt-1.5 min-h-[42px] w-full rounded-xl border border-[#E5E0D5] bg-[#FBF9F5] px-4 text-sm font-semibold text-[#161815] tabular-nums focus:border-[#C58315] focus:bg-white focus:outline-none"
                   />
                 </div>
-                <div>
-                  <label htmlFor="cfg-adm4" className="block text-xs font-bold text-[#161815]">
+                <div className="sm:col-span-2">
+                  <label htmlFor="cfg-adm4" className="block text-xs font-semibold text-[#343631]">
                     Kode Wilayah BMKG (adm4) &amp; Lokasi Saat Ini
                   </label>
-                  <div className="mt-1.5 flex flex-wrap gap-2">
+                  <div className="mt-1.5 flex flex-wrap gap-2.5">
                     <input
                       id="cfg-adm4"
                       type="text"
                       value={adm4}
                       onChange={(e) => setAdm4(e.target.value)}
                       placeholder="Otomatis dari lokasi atau isi manual"
-                      className="min-h-[44px] min-w-[180px] flex-1 rounded-2xl border border-[#E5E0D5] bg-[#F5F2EB] px-4 text-sm"
+                      className="min-h-[42px] min-w-[180px] flex-1 rounded-xl border border-[#E5E0D5] bg-[#FBF9F5] px-4 text-sm text-[#161815] placeholder:text-[#8A867C] focus:border-[#C58315] focus:bg-white focus:outline-none"
                     />
                     {onDetectLocation && (
                       <button
                         type="button"
                         onClick={onDetectLocation}
-                        className="min-h-[44px] shrink-0 rounded-2xl border border-[#C58315] bg-[#FFF9EE] px-4 text-xs font-bold text-[#161815] hover:bg-[#C58315] hover:text-white"
+                        className="min-h-[42px] shrink-0 cursor-pointer rounded-full border border-[#E8C98E] bg-[#FFF9EE] px-4 text-xs font-semibold text-[#9A630A] transition-all hover:bg-[#FBF3E2] active:scale-[0.98]"
                       >
                         {locationState?.status === 'locating' ? 'Mendeteksi...' : 'Gunakan Lokasi Saat Ini'}
                       </button>
@@ -986,7 +1138,7 @@ export default function DashboardView({ user, onLogout, locationState, onDetectL
                     <button
                       type="button"
                       onClick={() => fetchBmkgForecast(adm4)}
-                      className="min-h-[44px] shrink-0 rounded-2xl border border-[#D4CEC0] px-4 text-xs font-bold hover:bg-[#F5F2EB]"
+                      className="min-h-[42px] shrink-0 cursor-pointer rounded-full border border-[#D4CEC0] bg-white px-4 text-xs font-semibold text-[#161815] shadow-2xs transition-all hover:border-[#161815] hover:bg-[#F5F2EB]/60 active:scale-[0.98]"
                     >
                       Cek BMKG
                     </button>
@@ -998,7 +1150,7 @@ export default function DashboardView({ user, onLogout, locationState, onDetectL
                     <p className="mt-1.5 text-xs font-semibold text-[#C05621]">{bmkgState.error}</p>
                   )}
                   {bmkgEndpoint && (
-                    <p className="font-mono-tech mt-1.5 truncate text-[11px] font-semibold text-[#555852]" title={bmkgEndpoint}>
+                    <p className="font-mono-tech mt-1.5 truncate text-[11px] font-medium text-[#555852]" title={bmkgEndpoint}>
                       Endpoint aktif: {bmkgEndpoint}
                     </p>
                   )}
@@ -1009,23 +1161,23 @@ export default function DashboardView({ user, onLogout, locationState, onDetectL
                   )}
                 </div>
                 <div className="sm:col-span-2">
-                  <p className="text-xs font-bold text-[#161815]">
+                  <p className="text-xs font-semibold text-[#343631]">
                     Jalur Komunikasi NodeMCU
                   </p>
                   <p className="mt-0.5 text-xs text-[#555852]">
                     Pilih jalur kirim data sensor. Boleh dibiarkan ke Backend Lokal dahulu atau dikosongkan sampai Apps Script siap.
                   </p>
-                  <div className="mt-2.5 grid gap-3 sm:grid-cols-2">
+                  <div className="mt-3 grid gap-3 sm:grid-cols-2">
                     <button
                       type="button"
                       onClick={() => setConnectionMode('local')}
-                      className={`rounded-2xl border p-4 text-left transition-colors ${
+                      className={`cursor-pointer rounded-xl border p-4 text-left transition-all ${
                         connectionMode === 'local'
-                          ? 'border-[#161815] bg-[#FFF9EE]'
-                          : 'border-[#E5E0D5] bg-[#F5F2EB]/60 hover:border-[#161815]/40'
+                          ? 'border-[#C58315] bg-[#FFF9EE]'
+                          : 'border-[#E5E0D5] bg-[#FBF9F5] hover:border-[#161815]/40'
                       }`}
                     >
-                      <p className="text-xs font-extrabold text-[#161815]">
+                      <p className="text-xs font-bold text-[#161815]">
                         Backend Lokal (WiFi Satu Jaringan)
                       </p>
                       <p className="mt-1 text-[11px] text-[#555852]">
@@ -1035,13 +1187,13 @@ export default function DashboardView({ user, onLogout, locationState, onDetectL
                     <button
                       type="button"
                       onClick={() => setConnectionMode('apps_script')}
-                      className={`rounded-2xl border p-4 text-left transition-colors ${
+                      className={`cursor-pointer rounded-xl border p-4 text-left transition-all ${
                         connectionMode === 'apps_script'
-                          ? 'border-[#161815] bg-[#FFF9EE]'
-                          : 'border-[#E5E0D5] bg-[#F5F2EB]/60 hover:border-[#161815]/40'
+                          ? 'border-[#C58315] bg-[#FFF9EE]'
+                          : 'border-[#E5E0D5] bg-[#FBF9F5] hover:border-[#161815]/40'
                       }`}
                     >
-                      <p className="text-xs font-extrabold text-[#161815]">
+                      <p className="text-xs font-bold text-[#161815]">
                         Google Sheets (Apps Script)
                       </p>
                       <p className="mt-1 text-[11px] text-[#555852]">
@@ -1053,44 +1205,44 @@ export default function DashboardView({ user, onLogout, locationState, onDetectL
 
                 {connectionMode === 'local' ? (
                   <div className="sm:col-span-2">
-                    <label htmlFor="cfg-local-url" className="block text-xs font-bold text-[#161815]">
+                    <label htmlFor="cfg-local-url" className="block text-xs font-semibold text-[#343631]">
                       Alamat Ingest NodeMCU Lokal (Otomatis Terdeteksi)
                     </label>
-                    <div className="mt-1.5 flex gap-2">
+                    <div className="mt-1.5 flex gap-2.5">
                       <input
                         id="cfg-local-url"
                         type="text"
                         readOnly
                         value={localIngestUrl || 'http://localhost:3010/api/log'}
-                        className="font-mono-tech min-h-[44px] w-full rounded-2xl border border-[#E5E0D5] bg-[#F5F2EB] px-4 text-xs font-semibold text-[#161815]"
+                        className="font-mono-tech min-h-[42px] w-full rounded-xl border border-[#E5E0D5] bg-[#FBF9F5] px-4 text-xs font-medium text-[#161815]"
                       />
                       <button
                         type="button"
                         onClick={handleCopyLocalUrl}
-                        className="min-h-[44px] shrink-0 rounded-2xl border border-[#D4CEC0] px-4 text-xs font-bold hover:bg-[#F5F2EB]"
+                        className="min-h-[42px] shrink-0 cursor-pointer rounded-full border border-[#D4CEC0] bg-white px-4 text-xs font-semibold text-[#161815] shadow-2xs transition-all hover:border-[#161815] hover:bg-[#F5F2EB]/60 active:scale-[0.98]"
                       >
                         {copiedUrl ? 'Tersalin' : 'Salin URL'}
                       </button>
                     </div>
                   </div>
                 ) : (
-                  <div>
-                    <label htmlFor="cfg-url" className="block text-xs font-bold text-[#161815]">
+                  <div className="sm:col-span-2">
+                    <label htmlFor="cfg-url" className="block text-xs font-semibold text-[#343631]">
                       URL Endpoint Google Apps Script (Opsional)
                     </label>
-                    <div className="mt-1.5 flex gap-2">
+                    <div className="mt-1.5 flex gap-2.5">
                       <input
                         id="cfg-url"
                         type="url"
                         value={webhookUrl}
                         onChange={(e) => setWebhookUrl(e.target.value)}
                         placeholder="https://script.google.com/macros/s/..."
-                        className="min-h-[44px] w-full rounded-2xl border border-[#E5E0D5] bg-[#F5F2EB] px-4 text-sm"
+                        className="min-h-[42px] w-full rounded-xl border border-[#E5E0D5] bg-[#FBF9F5] px-4 text-sm text-[#161815] placeholder:text-[#8A867C] focus:border-[#C58315] focus:bg-white focus:outline-none"
                       />
                       <button
                         type="button"
                         onClick={handleFetchEndpoint}
-                        className="min-h-[44px] shrink-0 rounded-2xl border border-[#D4CEC0] px-4 text-xs font-bold hover:bg-[#F5F2EB]"
+                        className="min-h-[42px] shrink-0 cursor-pointer rounded-full border border-[#D4CEC0] bg-white px-4 text-xs font-semibold text-[#161815] shadow-2xs transition-all hover:border-[#161815] hover:bg-[#F5F2EB]/60 active:scale-[0.98]"
                       >
                         Tarik Data
                       </button>
@@ -1100,14 +1252,14 @@ export default function DashboardView({ user, onLogout, locationState, onDetectL
               </div>
 
               {savedNotice && (
-                <p className="rounded-2xl bg-[#FFF9EE] px-4 py-2.5 text-xs font-bold text-[#C58315]">
+                <p className="rounded-xl border border-[#E8C98E] bg-[#FFF9EE] px-4 py-2.5 text-xs font-semibold text-[#9A630A]">
                   {savedNotice}
                 </p>
               )}
 
               <button
                 type="submit"
-                className="min-h-[44px] rounded-full bg-[#161815] px-6 text-xs font-bold text-white hover:bg-[#C58315]"
+                className="inline-flex min-h-[42px] cursor-pointer items-center justify-center rounded-full bg-gradient-to-b from-[#262924] to-[#161815] px-6 text-xs font-semibold text-white shadow-[0_2px_10px_rgba(22,24,21,0.16)] transition-all hover:from-[#D28E1C] hover:to-[#B5750D] hover:shadow-[0_4px_14px_rgba(197,131,21,0.28)] active:scale-[0.98]"
               >
                 Simpan Pengaturan
               </button>
@@ -1115,9 +1267,9 @@ export default function DashboardView({ user, onLogout, locationState, onDetectL
           )}
         </main>
 
-        <footer className="mt-auto border-t border-[#E5E0D5] bg-white px-4 py-4 pb-20 text-xs text-[#555852] sm:px-6 md:pb-4 lg:px-7">
-          <div className="mx-auto flex max-w-7xl flex-col justify-between gap-2 sm:flex-row sm:items-center">
-            <p className="font-semibold text-[#161815]">Sumber data prakiraan: BMKG</p>
+        <footer className="mt-auto border-t border-[#E5E0D5]/80 px-4 py-3.5 pb-20 text-[11px] text-[#8A867C] sm:px-6 md:pb-4 lg:px-8">
+          <div className="mx-auto flex max-w-7xl flex-col justify-between gap-1.5 sm:flex-row sm:items-center">
+            <p className="font-medium text-[#555852]">Sumber data prakiraan: BMKG</p>
             <p>Studi pendahuluan, skala model, bukan gudang sungguhan</p>
           </div>
         </footer>
@@ -1128,7 +1280,7 @@ export default function DashboardView({ user, onLogout, locationState, onDetectL
         aria-label="Navigasi dashboard seluler"
         className="fixed inset-x-0 bottom-0 z-40 border-t border-[#E5E0D5] bg-[#FBF9F5]/95 pb-[env(safe-area-inset-bottom)] backdrop-blur-md md:hidden"
       >
-        <ul className="grid grid-cols-5">
+        <ul className="grid grid-cols-5 px-1 py-1">
           {NAV_ITEMS.map((item) => {
             const active = activeTab === item.id;
             return (
@@ -1136,8 +1288,8 @@ export default function DashboardView({ user, onLogout, locationState, onDetectL
                 <button
                   type="button"
                   onClick={() => setActiveTab(item.id)}
-                  className={`flex min-h-[54px] w-full flex-col items-center justify-center gap-1 px-1 text-[10px] font-bold ${
-                    active ? 'bg-[#161815] text-white' : 'text-[#555852]'
+                  className={`flex min-h-[50px] w-full flex-col items-center justify-center gap-1 rounded-xl px-1 text-[10px] font-semibold transition-colors ${
+                    active ? 'bg-[#FFF9EE] text-[#9A630A]' : 'text-[#555852]'
                   }`}
                 >
                   <SidebarIcon id={item.id} />
