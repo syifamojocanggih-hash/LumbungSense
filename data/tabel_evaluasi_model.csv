@@ -1,0 +1,4 @@
+Model,MAE (%),RMSE (%)
+Baseline Naif (Persistence),0.82,0.902
+Regresi Linear (OLS),0.977,1.385
+Decision Tree (Depth 4),0.89,1.161
