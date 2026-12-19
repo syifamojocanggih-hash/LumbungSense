@@ -134,34 +134,56 @@ export default function AiAnalysisTab({
   const trendWord =
     Math.abs(deltaTrend) < 0.2 ? 'Stabil' : deltaTrend > 0 ? 'Naik' : 'Turun';
   const diffFromThreshold = Number((finalProj.rh - rhAmbang).toFixed(1));
+  const diffFormatted = String(Math.abs(diffFromThreshold)).replace('.', ',');
   const thresholdDeltaLabel =
     diffFromThreshold > 0
-      ? `+${diffFromThreshold} poin di atas ambang ${rhAmbang}%`
+      ? `+${diffFormatted} poin di atas ambang`
       : diffFromThreshold < 0
-        ? `${diffFromThreshold} poin di bawah ambang ${rhAmbang}%`
+        ? `-${diffFormatted} poin di bawah ambang`
         : `Tepat di ambang ${rhAmbang}%`;
   const fillPct = Math.max(0, Math.min(100, Number(finalProj.rh) || 0));
   const tickPct = Math.max(6, Math.min(94, Number(rhAmbang) || 70));
 
-  let actionHeadline = 'Kondisi aman, biarkan wadah tertutup';
-  let actionBadge = 'Aman · Tetap Tertutup';
+  const gaugeR = 72;
+  const gaugeCx = 120;
+  const gaugeCy = 104;
+  const startDeg = 185;
+  const endDeg = -5;
+  const sweepDeg = startDeg - endDeg;
+  const gaugePolar = (deg, radius = gaugeR) => {
+    const rad = (deg * Math.PI) / 180;
+    return {
+      x: gaugeCx + radius * Math.cos(rad),
+      y: gaugeCy - radius * Math.sin(rad),
+    };
+  };
+  const describeGaugeArc = (fromDeg, toDeg) => {
+    const pStart = gaugePolar(fromDeg);
+    const pEnd = gaugePolar(toDeg);
+    const largeArc = Math.abs(fromDeg - toDeg) > 180 ? 1 : 0;
+    return `M ${pStart.x.toFixed(1)} ${pStart.y.toFixed(1)} A ${gaugeR} ${gaugeR} 0 ${largeArc} 1 ${pEnd.x.toFixed(1)} ${pEnd.y.toFixed(1)}`;
+  };
+  const valDeg = startDeg - (fillPct / 100) * sweepDeg;
+  const threshDeg = startDeg - (tickPct / 100) * sweepDeg;
+  const tickInner = gaugePolar(threshDeg, gaugeR - 11);
+  const tickOuter = gaugePolar(threshDeg, gaugeR + 11);
+  const tickLabelPos = gaugePolar(threshDeg, gaugeR + 23);
+
+  let actionHeadline = 'Kondisi aman. Biarkan wadah tertutup.';
   let actionTone = 'safe';
   let actionText = `Proyeksi RH Wadah B (${finalProj.rh}%) masih aman di bawah ambang ${rhAmbang}%. Belum diperlukan ventilasi manual maupun otomatis.`;
 
   if (willExceed) {
     if (outdoorRain) {
-      actionHeadline = 'Jangan buka wadah, tahan tetap tertutup';
-      actionBadge = 'Tahan Tertutup · Waspada Hujan';
+      actionHeadline = 'Jangan buka wadah. Tahan tetap tertutup.';
       actionTone = 'warn';
-      actionText = `Meski proyeksi RH Wadah B (${finalProj.rh}%) melewati ambang ${rhAmbang}%, cuaca BMKG sedang ${bmkgKondisi || 'hujan'}${hasOutdoor ? ` dengan RH luar ${outdoorRh}%` : ''}. Udara luar justru menambah kelembapan. Pantau terus sampai hujan reda dan RH luar lebih rendah.`;
+      actionText = `Proyeksi RH Wadah B memang di atas ambang ${rhAmbang}%, tetapi udara luar lebih lembap lagi (${hasOutdoor ? `${outdoorRh}%, ` : ''}BMKG: ${String(bmkgKondisi || 'hujan').toLowerCase()}). Membuka wadah sekarang hanya memasukkan lebih banyak uap air.`;
     } else if (hasOutdoor && diffOutdoor < deltaMin) {
-      actionHeadline = 'Tahan tertutup, udara luar masih lembap';
-      actionBadge = 'Tahan Tertutup · Luar Lembap';
+      actionHeadline = 'Tahan tertutup. Udara luar masih lembap.';
       actionTone = 'warn';
-      actionText = `Proyeksi RH Wadah B (${finalProj.rh}%) melewati ambang ${rhAmbang}%, tetapi RH luar BMKG saat ini ${outdoorRh}% (selisih ${diffOutdoor}% masih di bawah syarat minimal ${deltaMin}%). Membuka wadah sekarang tidak efektif menurunkan kelembapan.`;
+      actionText = `Proyeksi RH Wadah B (${finalProj.rh}%) melewati ambang ${rhAmbang}%, tetapi RH luar BMKG saat ini ${outdoorRh}% (selisih ${diffOutdoor}% di bawah syarat minimal ${deltaMin}%). Membuka wadah sekarang tidak efektif menurunkan kelembapan.`;
     } else {
-      actionHeadline = 'Siapkan ventilasi, buka Wadah B';
-      actionBadge = 'Siapkan Ventilasi · Buka';
+      actionHeadline = 'Siapkan ventilasi. Buka Wadah B.';
       actionTone = 'open';
       actionText = `Proyeksi RH Wadah B (${finalProj.rh}%) melewati ambang ${rhAmbang}%${hasOutdoor ? ` dan udara luar BMKG lebih kering (${outdoorRh}%, selisih +${diffOutdoor}%)` : ''}. Pastikan servo atau petugas membuka Wadah B hingga RH kembali di bawah ${rhAmbang}%.`;
     }
@@ -170,35 +192,20 @@ export default function AiAnalysisTab({
   const toneStyles =
     actionTone === 'open'
       ? {
-          wrap: 'border-[#EBD2A3] bg-[#FFF8EC]',
-          subCardBorder: 'border-[#EFE1C6]',
-          divider: 'border-[#EBD2A3]/70',
-          label: 'text-[#84622C]',
-          badge: 'bg-[#B9770E] text-white',
-          deltaText: 'text-[#9A630A]',
-          barFill: 'bg-[#C58315]',
-          barTrack: 'bg-[#EFE3CC]',
+          bg: 'linear-gradient(135deg, #132D33 0%, #193A40 58%, #0E2429 100%)',
+          arcColor: '#E09F2D',
+          deltaText: 'text-[#F0BA54]',
         }
       : actionTone === 'warn'
         ? {
-            wrap: 'border-[#E7CFC2] bg-[#FAF3ED]',
-            subCardBorder: 'border-[#ECE0D7]',
-            divider: 'border-[#E3D1C6]',
-            label: 'text-[#6F5C4E]',
-            badge: 'bg-[#B24614] text-white',
-            deltaText: 'text-[#B24614]',
-            barFill: 'bg-[#B24614]',
-            barTrack: 'bg-[#EAE0D7]',
+            bg: 'linear-gradient(135deg, #0D292F 0%, #103239 58%, #0B2328 100%)',
+            arcColor: '#E86B35',
+            deltaText: 'text-[#F38C5C]',
           }
         : {
-            wrap: 'border-[#BFE0CD] bg-[#EFF8F3]',
-            subCardBorder: 'border-[#D4EBDD]',
-            divider: 'border-[#CBE5D6]',
-            label: 'text-[#3F6A53]',
-            badge: 'bg-[#157347] text-white',
-            deltaText: 'text-[#157347]',
-            barFill: 'bg-[#157347]',
-            barTrack: 'bg-[#D7ECE0]',
+            bg: 'linear-gradient(135deg, #0B2D28 0%, #0F3A33 58%, #08231F 100%)',
+            arcColor: '#24B875',
+            deltaText: 'text-[#5CE0A4]',
           };
 
   const rangeRawPoints =
@@ -270,128 +277,142 @@ export default function AiAnalysisTab({
 
   return (
     <section aria-label="Prediksi dan evaluasi model" className="space-y-6">
-      {/* Kartu Gabungan Paling Atas: Prediksi & Saran Tindakan */}
+      {/* Kartu Gabungan Paling Atas: Prediksi & Saran Tindakan (Dark Teal Hero) */}
       <article
         aria-label="Prediksi dan saran tindakan"
-        className={`rounded-2xl border p-6 shadow-[0_1px_2px_rgba(22,24,21,0.03)] sm:p-7 ${toneStyles.wrap}`}
+        className="relative overflow-hidden rounded-[22px] px-6 py-7 text-white shadow-[0_6px_22px_rgba(11,35,40,0.14)] sm:px-8 sm:py-8"
+        style={{ background: toneStyles.bg }}
       >
-        {/* Top Row: Status Pill */}
-        <div className="flex flex-wrap items-center justify-end gap-3">
-          <span
-            className={`inline-flex items-center gap-1.5 rounded-full px-3.5 py-1.5 text-xs font-bold ${toneStyles.badge}`}
-          >
-            {actionTone === 'warn' ? (
-              <svg className="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round">
-                <rect x="4" y="11" width="16" height="10" rx="2" />
-                <path d="M8 11V7a4 4 0 0 1 8 0v4" />
-              </svg>
-            ) : actionTone === 'open' ? (
-              <svg className="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round">
-                <path d="M12 3v12m0-12 4 4m-4-4-4 4M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2" />
-              </svg>
-            ) : (
-              <svg className="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
-                <path d="m5 12 5 5L20 7" />
-              </svg>
-            )}
-            <span>{actionBadge}</span>
-          </span>
-        </div>
+        {/* Subtle concentric arc rings behind right gauge */}
+        <svg
+          aria-hidden="true"
+          viewBox="0 0 960 260"
+          preserveAspectRatio="xMaxYMid slice"
+          className="pointer-events-none absolute inset-0 h-full w-full"
+        >
+          <circle cx="805" cy="132" r="145" fill="none" stroke="rgba(255,255,255,0.05)" strokeWidth="26" />
+          <circle cx="805" cy="132" r="228" fill="none" stroke="rgba(255,255,255,0.035)" strokeWidth="1.5" />
+        </svg>
 
-        {/* Main 2-Column Content */}
-        <div className="mt-4 grid gap-5 lg:grid-cols-12">
-          <div className="flex flex-col justify-between gap-6 lg:col-span-8">
+        <div className="relative z-10 flex flex-col justify-between gap-7 lg:flex-row lg:items-center lg:gap-10">
+          {/* Left Column: Headline, Copy & 2 Compact Translucent Tiles */}
+          <div className="min-w-0 flex-1 space-y-5">
             <div className="space-y-2.5">
-              <h1 className="text-2xl leading-tight font-extrabold tracking-tight text-[#161815] sm:text-[28px]">
+              <h1 className="text-2xl leading-tight font-extrabold tracking-tight text-white sm:text-[32px]">
                 {actionHeadline}
               </h1>
-              <p className="max-w-2xl text-sm leading-relaxed text-[#4A433D]">
+              <p className="max-w-xl text-sm leading-relaxed text-[#B6CAD0]">
                 {actionText}
               </p>
             </div>
 
-            <div className="grid gap-3.5 sm:grid-cols-2">
-              <div className={`rounded-2xl border bg-white p-4 ${toneStyles.subCardBorder}`}>
-                <p className="text-xs font-medium text-[#6F6A62]">RH luar · BMKG</p>
-                <p className="mt-1 text-2xl leading-none font-extrabold tracking-tight text-[#161815] tabular-nums">
+            <div className="flex flex-wrap gap-3">
+              <div className="min-w-[140px] rounded-xl border border-white/10 bg-white/[0.06] px-4 py-3 backdrop-blur-[2px]">
+                <p className="text-[11px] font-medium text-[#A9C1C8]">RH luar (BMKG)</p>
+                <p className="mt-1 text-xl leading-none font-extrabold text-white tabular-nums sm:text-2xl">
                   {hasOutdoor ? `${outdoorRh}%` : '-'}
                 </p>
               </div>
 
-              <div className={`rounded-2xl border bg-white p-4 ${toneStyles.subCardBorder}`}>
-                <p className="text-xs font-medium text-[#6F6A62]">Tren 60 menit</p>
-                <p className="mt-1 text-2xl leading-none font-extrabold tracking-tight text-[#161815]">
+              <div className="min-w-[140px] rounded-xl border border-white/10 bg-white/[0.06] px-4 py-3 backdrop-blur-[2px]">
+                <p className="text-[11px] font-medium text-[#A9C1C8]">Tren 60 menit</p>
+                <p className="mt-1 text-xl leading-none font-extrabold text-white sm:text-2xl">
                   {trendWord}
                 </p>
               </div>
             </div>
           </div>
 
-          {/* Right Projection Card with Threshold Bullet Bar */}
-          <div
-            className={`flex flex-col justify-between gap-8 rounded-2xl border bg-white p-5 lg:col-span-4 ${toneStyles.subCardBorder}`}
-          >
-            <div>
-              <p className="text-xs font-medium text-[#6F6A62]">
-                Proyeksi RH Wadah B · +60 mnt
-              </p>
-              <p className="mt-2 text-[46px] leading-none font-extrabold tracking-tight text-[#161815] tabular-nums sm:text-[52px]">
-                {finalProj.rh}
-                <span className="ml-0.5 text-2xl font-extrabold">%</span>
-              </p>
-              <p className={`mt-2 text-xs font-bold ${toneStyles.deltaText}`}>
-                {thresholdDeltaLabel}
-              </p>
-            </div>
+          {/* Right Column: Semi-circle Horseshoe Gauge + Threshold Tick */}
+          <div className="flex shrink-0 flex-col items-center self-center lg:min-w-[270px]">
+            <svg
+              viewBox="0 0 240 132"
+              className="h-auto w-[230px] sm:w-[252px]"
+              role="img"
+              aria-label={`Proyeksi RH Wadah B 60 menit ke depan ${finalProj.rh}% terhadap ambang ${rhAmbang}%`}
+            >
+              {/* Background Track */}
+              <path
+                d={describeGaugeArc(startDeg, endDeg)}
+                fill="none"
+                stroke="rgba(255,255,255,0.14)"
+                strokeWidth="12"
+                strokeLinecap="round"
+              />
 
-            <div>
-              <div className={`relative h-2.5 w-full rounded-full ${toneStyles.barTrack}`}>
-                <div
-                  className={`h-full rounded-full transition-all duration-300 ${toneStyles.barFill}`}
-                  style={{ width: `${fillPct}%` }}
+              {/* Active Value Arc */}
+              {fillPct > 0 && (
+                <path
+                  d={describeGaugeArc(startDeg, valDeg)}
+                  fill="none"
+                  stroke={toneStyles.arcColor}
+                  strokeWidth="12"
+                  strokeLinecap="round"
                 />
-                <span
-                  aria-hidden="true"
-                  className="absolute top-1/2 h-5 w-[2.5px] -translate-x-1/2 -translate-y-1/2 rounded-full bg-[#161815]"
-                  style={{ left: `${tickPct}%` }}
-                />
-              </div>
-              <div className="relative mt-2.5 flex items-center justify-between text-[11px] font-medium text-[#6F6A62] tabular-nums">
-                <span>0%</span>
-                <span
-                  className="absolute -translate-x-1/2 font-bold text-[#161815]"
-                  style={{ left: `${tickPct}%` }}
-                >
-                  Ambang {rhAmbang}%
-                </span>
-                <span>100%</span>
-              </div>
-            </div>
+              )}
+
+              {/* Threshold Tick & Label */}
+              <line
+                x1={tickInner.x.toFixed(1)}
+                y1={tickInner.y.toFixed(1)}
+                x2={tickOuter.x.toFixed(1)}
+                y2={tickOuter.y.toFixed(1)}
+                stroke="#FFFFFF"
+                strokeWidth="2.4"
+                strokeLinecap="round"
+              />
+              <text
+                x={tickLabelPos.x.toFixed(1)}
+                y={Math.max(12, tickLabelPos.y).toFixed(1)}
+                textAnchor="middle"
+                className="fill-[#E7F0F2] text-[10px] font-bold"
+              >
+                Ambang {rhAmbang}%
+              </text>
+
+              {/* Center Big Reading */}
+              <text
+                x={gaugeCx}
+                y={gaugeCy - 2}
+                textAnchor="middle"
+                className="fill-white text-[36px] font-extrabold tracking-tight tabular-nums"
+              >
+                {finalProj.rh}
+                <tspan dy="-11" className="text-[19px] font-bold">%</tspan>
+              </text>
+            </svg>
+
+            <p className={`-mt-1 text-center text-xs font-bold ${toneStyles.deltaText}`}>
+              {thresholdDeltaLabel}
+            </p>
+            <p className="mt-1 text-center text-[11px] font-medium text-[#A1B8BE]">
+              Proyeksi RH Wadah B, 60 menit ke depan
+            </p>
           </div>
         </div>
       </article>
 
       {middleSlot}
 
-      <div className="grid gap-6 lg:grid-cols-12">
-        <article className="rounded-2xl border border-[#E5E0D5] bg-white p-6 shadow-[0_1px_2px_rgba(22,24,21,0.03)] lg:col-span-7">
+      <div className="grid items-stretch gap-6 lg:grid-cols-12">
+        <article className="flex flex-col rounded-2xl border border-[#E5E0D5] bg-white p-6 shadow-[0_1px_2px_rgba(22,24,21,0.03)] lg:col-span-7">
           <div className="flex flex-wrap items-start justify-between gap-3 sm:flex-nowrap">
             <div className="min-w-0">
-              <h3 className="text-[15px] font-bold tracking-tight text-[#161815]">
-                Tren Prediksi vs Aktual RH
+              <h3 className="text-[17px] font-extrabold tracking-tight text-[#161815]">
+                Prediksi vs aktual
               </h3>
               <p className="mt-0.5 text-xs text-[#555852]">
-                Rata-rata halus per segmen agar mudah dibaca (MAE/RMSE dihitung dari data mentah).
+                Dirata-rata per segmen agar mudah dibaca.
               </p>
             </div>
             <div
               role="group"
               aria-label="Rentang waktu grafik prediksi"
-              className="inline-flex shrink-0 rounded-xl border border-[#E5E0D5] bg-[#FBF9F5] p-0.5"
+              className="inline-flex shrink-0 rounded-full border border-[#E5E0D5] bg-[#F5F2EB] p-0.5"
             >
               {[
                 { id: '15m', label: '15 mnt' },
-                { id: '1h', label: '1 Jam' },
+                { id: '1h', label: '1 jam' },
                 { id: 'all', label: 'Semua' },
               ].map((opt) => (
                 <button
@@ -401,7 +422,7 @@ export default function AiAnalysisTab({
                     setChartRange(opt.id);
                     setHoverIdx(null);
                   }}
-                  className={`cursor-pointer rounded-lg px-2.5 py-1 text-[11px] font-semibold transition-colors ${
+                  className={`cursor-pointer rounded-full px-3 py-1 text-[11px] font-semibold transition-colors ${
                     chartRange === opt.id
                       ? 'bg-[#161815] text-white'
                       : 'text-[#555852] hover:text-[#161815]'
@@ -413,12 +434,12 @@ export default function AiAnalysisTab({
             </div>
           </div>
 
-          <div className="mt-3">
+          <div className="mt-3 flex-1">
             <svg
               viewBox={`0 0 ${svgW} ${svgH}`}
               className="h-auto w-full select-none overflow-visible"
               role="img"
-              aria-label="Grafik tren prediksi vs aktual RH"
+              aria-label="Grafik prediksi vs aktual RH"
               onMouseLeave={() => setHoverIdx(null)}
             >
               <defs>
@@ -476,7 +497,7 @@ export default function AiAnalysisTab({
                 </g>
               )}
 
-              {/* Gradient fill & flowing Catmull-Rom curves (SiPIO TempChart style) */}
+              {/* Gradient fill & flowing Catmull-Rom curves */}
               <path d={actualArea} fill={`url(#${areaGradId})`} />
               <path
                 d={actualPath}
@@ -494,10 +515,10 @@ export default function AiAnalysisTab({
                 strokeDasharray="5 4"
                 strokeLinecap="round"
                 strokeLinejoin="round"
-                strokeOpacity="0.8"
+                strokeOpacity="0.82"
               />
 
-              {/* Interactive dots & floating tooltip pills (SiPIO pattern) */}
+              {/* Interactive dots & floating tooltip pills */}
               {chartPoints.map((pt, idx) => {
                 const x = actualPts[idx].x;
                 const y = actualPts[idx].y;
@@ -526,7 +547,7 @@ export default function AiAnalysisTab({
                     <circle
                       cx={x}
                       cy={y}
-                      r={isHovered ? 5.5 : 3.5}
+                      r={isHovered ? 5.5 : 3.8}
                       fill={isHovered ? '#FFFFFF' : '#C58315'}
                       stroke={isHovered ? '#C58315' : '#FFFFFF'}
                       strokeWidth="2"
@@ -570,77 +591,159 @@ export default function AiAnalysisTab({
               })}
             </svg>
 
-            {/* Footer legend + summary stats (SiPIO pattern) */}
-            <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-2 border-t border-[#EFECE4] pt-3 text-xs text-[#555852]">
-              <span className="inline-flex items-center gap-1.5 font-semibold text-[#161815]">
+            {/* Legend + summary stats */}
+            <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-2 text-xs text-[#555852]">
+              <span className="inline-flex items-center gap-1.5 font-medium text-[#161815]">
                 <span className="h-2.5 w-2.5 rounded-full bg-[#C58315]" /> Aktual
               </span>
-              <span className="inline-flex items-center gap-1.5 font-semibold text-[#343631]">
+              <span className="inline-flex items-center gap-1.5 font-medium text-[#343631]">
                 <span className="h-0.5 w-4 border-t-2 border-dashed border-[#161815]" /> Prediksi OLS
               </span>
-              <div className="ml-auto flex flex-wrap items-center gap-3 tabular-nums">
-                <span>
-                  Rerata: <strong className="text-[#161815]">{avgRhChart}%</strong>
-                </span>
-                <span>
-                  Tertinggi: <strong className="text-[#161815]">{maxRhChart}%</strong>
-                </span>
-                <span>
-                  Terendah: <strong className="text-[#161815]">{minRhChart}%</strong>
-                </span>
-              </div>
-            </div>
-          </div>
-        </article>
-
-        <article className="flex flex-col justify-between rounded-2xl border border-[#E5E0D5] bg-white p-6 shadow-[0_1px_2px_rgba(22,24,21,0.03)] lg:col-span-5">
-          <div>
-            <div className="flex items-center justify-between gap-2">
-              <h3 className="text-[15px] font-bold tracking-tight text-[#161815]">
-                Perbandingan Galat Model (MAE &amp; RMSE)
-              </h3>
-              <span className="rounded-full bg-[#F5F2EB] px-2.5 py-0.5 text-[10px] font-semibold text-[#555852]">
-                Analisis Data
+              <span className="ml-auto text-xs text-[#555852] tabular-nums">
+                Rerata <strong className="text-[#161815]">{avgRhChart}%</strong>
+                <span className="mx-1.5 text-[#C8C2B6]">·</span>
+                Tertinggi <strong className="text-[#161815]">{maxRhChart}%</strong>
+                <span className="mx-1.5 text-[#C8C2B6]">·</span>
+                Terendah <strong className="text-[#161815]">{minRhChart}%</strong>
               </span>
             </div>
 
-            <div className="mt-4 overflow-x-auto">
-              <table className="w-full min-w-[340px] border-collapse text-left text-xs sm:text-sm">
-                <thead className="border-b border-[#E5E0D5] text-[11px] font-semibold uppercase tracking-wider text-[#555852]">
-                  <tr>
-                    <th className="py-2.5 pr-3">Model</th>
-                    <th className="py-2.5 pr-3 text-right">MAE</th>
-                    <th className="py-2.5 text-right">RMSE</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-[#EFECE4]">
-                  {replay.models.map((m) => (
-                    <tr key={m.name} className="transition-colors hover:bg-[#FBF9F5]">
-                      <td className="py-3 pr-3 font-semibold text-[#161815]">{m.name}</td>
-                      <td className="py-3 pr-3 text-right font-semibold text-[#343631] tabular-nums">
-                        {m.mae}
-                      </td>
-                      <td className="py-3 text-right font-bold text-[#9A630A] tabular-nums">
-                        {m.rmse}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          </div>
-
-          <div className="mt-5 border-t border-[#EFECE4] pt-4">
-            <p className="text-xs font-semibold text-[#555852]">Proyeksi Bertahap 60 Menit ke Depan:</p>
-            <div className="mt-2.5 grid grid-cols-5 gap-2 text-center">
-              {replay.projection60m.map((p) => (
-                <div key={p.label} className="rounded-xl border border-[#EFECE4] bg-[#FBF9F5] p-2.5">
-                  <p className="text-[11px] font-medium text-[#555852]">{p.label}</p>
-                  <p className="mt-0.5 text-xs font-bold text-[#161815] tabular-nums">{p.rh}%</p>
+            {/* 5 Projection Tiles moved into bottom of left card */}
+            <div className="mt-4 grid grid-cols-5 gap-2 text-center sm:gap-2.5">
+              {replay.projection60m.map((p, idx) => (
+                <div
+                  key={p.label}
+                  className={`rounded-xl px-2 py-2.5 transition-colors sm:px-3 sm:py-3 ${
+                    idx === 0
+                      ? 'border border-[#EBD2A3] bg-[#F8E9D0]'
+                      : 'border border-[#EFECE4] bg-[#F4F2EC]'
+                  }`}
+                >
+                  <p className={`text-[11px] font-medium ${idx === 0 ? 'text-[#7A5414]' : 'text-[#555852]'}`}>
+                    {p.label}
+                  </p>
+                  <p className="mt-0.5 text-sm font-extrabold text-[#161815] tabular-nums sm:text-[15px]">
+                    {p.rh}%
+                  </p>
                 </div>
               ))}
             </div>
           </div>
+        </article>
+
+        {/* Right Card: Horizontal Bar Comparison (Galat model) */}
+        <article className="flex flex-col rounded-2xl border border-[#E5E0D5] bg-white p-6 shadow-[0_1px_2px_rgba(22,24,21,0.03)] lg:col-span-5">
+          {(() => {
+            const parsedModels = replay.models.map((m) => {
+              const nameLower = String(m.name || '').toLowerCase();
+              let shortName = m.name;
+              let subTag = '';
+              let isUsed = false;
+
+              if (nameLower.includes('persistence') || nameLower.includes('naif')) {
+                shortName = 'Persistence';
+                subTag = 'baseline naif';
+              } else if (nameLower.includes('ols') || nameLower.includes('linear')) {
+                shortName = 'Regresi linear (OLS)';
+                isUsed = true;
+              } else if (nameLower.includes('stump') || nameLower.includes('pohon')) {
+                shortName = 'Pohon keputusan';
+                subTag = 'decision stump';
+              }
+
+              return {
+                ...m,
+                shortName,
+                subTag,
+                isUsed,
+                maeNum: parseMetricNum(m.mae),
+                rmseNum: parseMetricNum(m.rmse),
+              };
+            });
+
+            const validRmses = parsedModels.map((m) => m.rmseNum).filter((v) => v < 999);
+            const minRmse = validRmses.length ? Math.min(...validRmses) : 0;
+            const maxRmse = validRmses.length ? Math.max(...validRmses) : 1;
+
+            const naive = parsedModels.find((m) => m.shortName === 'Persistence');
+            const ols = parsedModels.find((m) => m.shortName === 'Regresi linear (OLS)');
+            const stump = parsedModels.find((m) => m.shortName === 'Pohon keputusan');
+
+            const maeSummary = parsedModels.map((m) => m.mae).join(', ').replace(/, ([^,]*)$/, ', dan $1');
+
+            let comparisonSentence = '';
+            if (naive && ols && stump && minRmse > 0) {
+              const ratio = (stump.rmseNum / Math.max(minRmse, 0.0001)).toFixed(1).replace('.', ',');
+              const diffNo = Math.abs(naive.rmseNum - ols.rmseNum);
+              if (diffNo <= 0.01) {
+                comparisonSentence = `Persistence dan OLS sama baiknya, stump ${ratio} kali lebih meleset.`;
+              } else if (ols.rmseNum < naive.rmseNum) {
+                comparisonSentence = `OLS paling akurat, sedangkan stump ${ratio} kali lebih meleset.`;
+              } else {
+                comparisonSentence = `Persistence sedikit lebih baik dari OLS, dan stump ${ratio} kali lebih meleset.`;
+              }
+            } else if (bestModel) {
+              comparisonSentence = `${bestModel.name} memiliki galat terendah pada data ini.`;
+            }
+
+            return (
+              <>
+                <div>
+                  <h3 className="text-[17px] font-extrabold tracking-tight text-[#161815]">
+                    Galat model
+                  </h3>
+                  <p className="mt-0.5 text-xs text-[#555852]">
+                    Makin pendek batang, makin akurat.
+                  </p>
+                </div>
+
+                <div className="mt-6 space-y-5">
+                  {parsedModels.map((m) => {
+                    const isBest = m.rmseNum <= minRmse + 0.005;
+                    const widthPct =
+                      maxRmse > 0 ? Math.max(8, Math.round((m.rmseNum / maxRmse) * 100)) : 8;
+
+                    return (
+                      <div key={m.name} className="space-y-2">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <span className="text-sm font-bold text-[#161815]">
+                              {m.shortName}
+                            </span>
+                            {m.isUsed ? (
+                              <span className="rounded-full bg-[#F8E9D0] px-2.5 py-0.5 text-[10.5px] font-bold text-[#8A5A0A]">
+                                dipakai
+                              </span>
+                            ) : m.subTag ? (
+                              <span className="text-xs font-medium text-[#756F65]">
+                                {m.subTag}
+                              </span>
+                            ) : null}
+                          </div>
+                          <span className="text-sm font-bold text-[#161815] tabular-nums">
+                            {m.rmse}
+                          </span>
+                        </div>
+
+                        <div className="h-2.5 w-full overflow-hidden rounded-full bg-[#EFECE4]">
+                          <div
+                            className={`h-full rounded-full transition-all duration-500 ${
+                              isBest ? 'bg-[#1D8A57]' : 'bg-[#5A6E78]'
+                            }`}
+                            style={{ width: `${widthPct}%` }}
+                          />
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+
+                <p className="mt-6 text-xs leading-relaxed text-[#555852]">
+                  Nilai di atas adalah RMSE. MAE: {maeSummary}. {comparisonSentence}
+                </p>
+              </>
+            );
+          })()}
         </article>
       </div>
 

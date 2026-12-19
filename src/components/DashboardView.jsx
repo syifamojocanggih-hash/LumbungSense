@@ -16,7 +16,7 @@ const NAV_ITEMS = [
   { id: 'ai', label: 'AI BungSense', short: 'BungSense' },
   { id: 'data', label: 'Data & BMKG', short: 'Data' },
   { id: 'aksi', label: 'Log Audit', short: 'Audit' },
-  { id: 'pengaturan', label: 'Pengaturan', short: 'Atur' },
+  { id: 'pengaturan', label: 'Konfigurasi', short: 'Konfig' },
 ];
 
 function SidebarIcon({ id }) {
@@ -200,6 +200,8 @@ export default function DashboardView({ user, onLogout, locationState, onDetectL
   const [commandBusyKey, setCommandBusyKey] = useState('');
   const [confirmOpenWadah, setConfirmOpenWadah] = useState('');
   const [selectedTimeIdx, setSelectedTimeIdx] = useState(null);
+  const [manualTimeInput, setManualTimeInput] = useState('');
+  const [manualTimeNote, setManualTimeNote] = useState('');
 
   const [actionLogs, setActionLogs] = useState([]);
   const [incidents, setIncidents] = useState([]);
@@ -784,12 +786,94 @@ export default function DashboardView({ user, onLogout, locationState, onDetectL
                     ? selectedTimeIdx
                     : Math.max(0, rows.length - 1);
 
-                const timeBtnIndices =
-                  rows.length <= 10
-                    ? rows.map((_, idx) => idx)
-                    : Array.from({ length: 8 }, (_, k) =>
-                        Math.round((k * (rows.length - 1)) / 7)
-                      ).filter((v, i, arr) => arr.indexOf(v) === i);
+                // Bangun hingga 3 pilihan jam genap (kelipatan 1 jam WIB) terbaru yang memiliki data
+                const HOUR_MS = 60 * 60 * 1000;
+                const rowsWithMs = rows.map((row, idx) => {
+                  const raw = row.rawTimestamp;
+                  let parsed = raw ? new Date(raw) : null;
+                  if (parsed && Number.isNaN(parsed.getTime()) && typeof raw === 'string') {
+                    const norm = raw.includes(' ') && !raw.includes('T') ? raw.replace(' ', 'T') : raw;
+                    parsed = new Date(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2})?$/.test(norm) ? `${norm}+07:00` : norm);
+                  }
+                  const ms = parsed && !Number.isNaN(parsed.getTime()) ? parsed.getTime() : null;
+                  return { idx, row, ms };
+                });
+
+                const validTimed = rowsWithMs.filter((item) => item.ms !== null);
+                const hourlyPresets = [];
+                if (validTimed.length > 0) {
+                  const maxMs = Math.max(...validTimed.map((x) => x.ms));
+                  const minMs = Math.min(...validTimed.map((x) => x.ms));
+                  const startHourMs = Math.floor(maxMs / HOUR_MS) * HOUR_MS;
+
+                  for (let hMs = startHourMs; hMs >= minMs - 15 * 60 * 1000 && hourlyPresets.length < 3; hMs -= HOUR_MS) {
+                    let best = null;
+                    let bestDiff = Infinity;
+                    for (const item of validTimed) {
+                      const diff = Math.abs(item.ms - hMs);
+                      if (diff < bestDiff) {
+                        bestDiff = diff;
+                        best = item;
+                      }
+                    }
+                    if (best && bestDiff <= 15 * 60 * 1000) {
+                      const label = new Date(hMs)
+                        .toLocaleTimeString('id-ID', {
+                          hour: '2-digit',
+                          minute: '2-digit',
+                          timeZone: 'Asia/Jakarta',
+                        })
+                        .replace(':', '.');
+                      hourlyPresets.push({ label, idx: best.idx, hMs });
+                    }
+                  }
+                  hourlyPresets.reverse();
+                }
+
+                const getWibMinutes = (item) => {
+                  if (item.ms !== null) {
+                    const parts = new Date(item.ms)
+                      .toLocaleTimeString('en-GB', {
+                        hour: '2-digit',
+                        minute: '2-digit',
+                        hour12: false,
+                        timeZone: 'Asia/Jakarta',
+                      })
+                      .split(':');
+                    return Number(parts[0]) * 60 + Number(parts[1]);
+                  }
+                  return toMinutesOfDay(item.row.waktu);
+                };
+
+                const handleCheckManualTime = (e) => {
+                  e.preventDefault();
+                  const m = String(manualTimeInput || '').trim().match(/^(\d{1,2}):(\d{2})$/);
+                  if (!m || rows.length === 0) return;
+                  const targetMin = Number(m[1]) * 60 + Number(m[2]);
+
+                  let bestIdx = -1;
+                  let bestDiff = Infinity;
+                  for (let i = rowsWithMs.length - 1; i >= 0; i--) {
+                    const rowMin = getWibMinutes(rowsWithMs[i]);
+                    if (rowMin === null) continue;
+                    const rawDiff = Math.abs(rowMin - targetMin);
+                    const diff = Math.min(rawDiff, 1440 - rawDiff);
+                    if (diff < bestDiff) {
+                      bestDiff = diff;
+                      bestIdx = i;
+                    }
+                  }
+
+                  if (bestIdx >= 0) {
+                    setSelectedTimeIdx(bestIdx);
+                    const matchedLabel = rows[bestIdx]?.waktu || '';
+                    setManualTimeNote(
+                      bestDiff <= 1
+                        ? `${matchedLabel} WIB`
+                        : `Terdekat: ${matchedLabel} WIB`
+                    );
+                  }
+                };
 
                 return (
                   <div className="space-y-5">
@@ -902,22 +986,34 @@ export default function DashboardView({ user, onLogout, locationState, onDetectL
                           RH Dalam Wadah A vs B
                         </h2>
                         <p className="mt-0.5 text-xs font-medium text-[#555852]">
-                          Ringkasan Perbandingan (T1 &amp; T2)
+                          Ringkasan seluruh sesi
                         </p>
                       </div>
 
                       <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
                         <article className="rounded-xl border border-[#E5E0D5] bg-white p-5 shadow-[0_1px_2px_rgba(22,24,21,0.03)]">
                           <p className="text-xs font-medium text-[#555852]">Rata-rata RH</p>
-                          <div className="mt-2.5 grid grid-cols-2 items-baseline gap-3">
-                            <span className="text-[28px] leading-none font-extrabold tracking-tight text-[#161815] tabular-nums">
-                              {metrics.avgRhA}
-                              <span className="ml-0.5 text-sm font-bold">%</span>
-                            </span>
-                            <span className="border-l border-[#EFECE4] pl-3 text-[28px] leading-none font-extrabold tracking-tight text-[#B5750D] tabular-nums">
-                              {metrics.avgRhB}
-                              <span className="ml-0.5 text-sm font-bold">%</span>
-                            </span>
+                          <div className="mt-2.5 grid grid-cols-2 gap-3">
+                            <div>
+                              <span className="mb-1 flex items-center gap-1.5 text-[11px] font-semibold text-[#555852]">
+                                <span className="h-1.5 w-1.5 rounded-full bg-[#161815]" />
+                                Wadah A
+                              </span>
+                              <span className="text-[28px] leading-none font-extrabold tracking-tight text-[#161815] tabular-nums">
+                                {metrics.avgRhA}
+                                <span className="ml-0.5 text-sm font-bold">%</span>
+                              </span>
+                            </div>
+                            <div className="border-l border-[#EFECE4] pl-3">
+                              <span className="mb-1 flex items-center gap-1.5 text-[11px] font-semibold text-[#8A6D3B]">
+                                <span className="h-1.5 w-1.5 rounded-full bg-[#C58315]" />
+                                Wadah B
+                              </span>
+                              <span className="text-[28px] leading-none font-extrabold tracking-tight text-[#B5750D] tabular-nums">
+                                {metrics.avgRhB}
+                                <span className="ml-0.5 text-sm font-bold">%</span>
+                              </span>
+                            </div>
                           </div>
                         </article>
 
@@ -925,58 +1021,129 @@ export default function DashboardView({ user, onLogout, locationState, onDetectL
                           <p className="text-xs font-medium text-[#555852]">
                             Sampel di atas ambang {rhAmbang}%
                           </p>
-                          <div className="mt-2.5 grid grid-cols-2 items-baseline gap-3">
-                            <span className="text-[28px] leading-none font-extrabold tracking-tight text-[#161815] tabular-nums">
-                              {metrics.pctAboveA}
-                              <span className="ml-0.5 text-sm font-bold">%</span>
-                            </span>
-                            <span className="border-l border-[#EFECE4] pl-3 text-[28px] leading-none font-extrabold tracking-tight text-[#B5750D] tabular-nums">
-                              {metrics.pctAboveB}
-                              <span className="ml-0.5 text-sm font-bold">%</span>
-                            </span>
+                          <div className="mt-2.5 grid grid-cols-2 gap-3">
+                            <div>
+                              <span className="mb-1 flex items-center gap-1.5 text-[11px] font-semibold text-[#555852]">
+                                <span className="h-1.5 w-1.5 rounded-full bg-[#161815]" />
+                                Wadah A
+                              </span>
+                              <span className="text-[28px] leading-none font-extrabold tracking-tight text-[#161815] tabular-nums">
+                                {metrics.pctAboveA}
+                                <span className="ml-0.5 text-sm font-bold">%</span>
+                              </span>
+                            </div>
+                            <div className="border-l border-[#EFECE4] pl-3">
+                              <span className="mb-1 flex items-center gap-1.5 text-[11px] font-semibold text-[#8A6D3B]">
+                                <span className="h-1.5 w-1.5 rounded-full bg-[#C58315]" />
+                                Wadah B
+                              </span>
+                              <span className="text-[28px] leading-none font-extrabold tracking-tight text-[#B5750D] tabular-nums">
+                                {metrics.pctAboveB}
+                                <span className="ml-0.5 text-sm font-bold">%</span>
+                              </span>
+                            </div>
                           </div>
                         </article>
 
                         <article className="rounded-xl border border-[#E5E0D5] bg-white p-5 shadow-[0_1px_2px_rgba(22,24,21,0.03)]">
                           <p className="text-xs font-medium text-[#555852]">Aksi buka tercatat</p>
-                          <div className="mt-2.5 grid grid-cols-2 items-baseline gap-3">
-                            <span className="text-[28px] leading-none font-extrabold tracking-tight text-[#161815] tabular-nums">
-                              {metrics.ventCountA}
-                              <span className="ml-1 text-xs font-semibold text-[#555852]">kali</span>
-                            </span>
-                            <span className="border-l border-[#EFECE4] pl-3 text-[28px] leading-none font-extrabold tracking-tight text-[#B5750D] tabular-nums">
-                              {metrics.ventCountB}
-                              <span className="ml-1 text-xs font-semibold text-[#8A6D3B]">kali</span>
-                            </span>
+                          <div className="mt-2.5 grid grid-cols-2 gap-3">
+                            <div>
+                              <span className="mb-1 flex items-center gap-1.5 text-[11px] font-semibold text-[#555852]">
+                                <span className="h-1.5 w-1.5 rounded-full bg-[#161815]" />
+                                Wadah A
+                              </span>
+                              <span className="text-[28px] leading-none font-extrabold tracking-tight text-[#161815] tabular-nums">
+                                {metrics.ventCountA}
+                                <span className="ml-1 text-xs font-semibold text-[#555852]">kali</span>
+                              </span>
+                            </div>
+                            <div className="border-l border-[#EFECE4] pl-3">
+                              <span className="mb-1 flex items-center gap-1.5 text-[11px] font-semibold text-[#8A6D3B]">
+                                <span className="h-1.5 w-1.5 rounded-full bg-[#C58315]" />
+                                Wadah B
+                              </span>
+                              <span className="text-[28px] leading-none font-extrabold tracking-tight text-[#B5750D] tabular-nums">
+                                {metrics.ventCountB}
+                                <span className="ml-1 text-xs font-semibold text-[#8A6D3B]">kali</span>
+                              </span>
+                            </div>
                           </div>
                         </article>
                       </div>
                     </section>
 
-                    {/* 4. Shared Time Selector Strip */}
-                    <div className="flex items-center gap-2 overflow-x-auto rounded-xl border border-[#E5E0D5] bg-white px-4 py-2.5 shadow-[0_1px_2px_rgba(22,24,21,0.02)]">
-                      <span className="mr-1 shrink-0 text-xs font-semibold text-[#555852]">
-                        Pilih jam (WIB)
-                      </span>
-                      {timeBtnIndices.map((idx) => {
-                        const row = rows[idx];
-                        if (!row) return null;
-                        const active = idx === activeTimeIdx;
-                        return (
-                          <button
-                            key={`${row.id ?? idx}-${row.waktu}`}
-                            type="button"
-                            onClick={() => setSelectedTimeIdx(idx)}
-                            className={`min-h-[34px] shrink-0 cursor-pointer rounded-lg px-3 text-xs font-semibold tabular-nums transition-colors ${
-                              active
-                                ? 'bg-[#161815] text-white'
-                                : 'bg-[#F5F2EB]/80 text-[#555852] hover:bg-[#EAE5D9] hover:text-[#161815]'
-                            }`}
-                          >
-                            {row.waktu}
-                          </button>
-                        );
-                      })}
+                    {/* 4. Shared Time Selector Strip: Default Saat ini + 3 jam bulat terbaru + input manual */}
+                    <div className="flex flex-wrap items-center justify-between gap-2.5 rounded-xl border border-[#E5E0D5] bg-white px-4 py-2.5 shadow-[0_1px_2px_rgba(22,24,21,0.02)]">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="mr-1 shrink-0 text-xs font-semibold text-[#555852]">
+                          Pilih jam (WIB)
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setSelectedTimeIdx(null);
+                            setManualTimeInput('');
+                            setManualTimeNote('');
+                          }}
+                          className={`min-h-[34px] shrink-0 cursor-pointer rounded-lg px-3 text-xs font-semibold transition-colors ${
+                            selectedTimeIdx === null
+                              ? 'bg-[#161815] text-white'
+                              : 'bg-[#F5F2EB]/80 text-[#555852] hover:bg-[#EAE5D9] hover:text-[#161815]'
+                          }`}
+                        >
+                          Saat ini
+                        </button>
+                        {hourlyPresets.map((preset) => {
+                          const active = selectedTimeIdx === preset.idx;
+                          return (
+                            <button
+                              key={preset.hMs}
+                              type="button"
+                              onClick={() => {
+                                setSelectedTimeIdx(preset.idx);
+                                setManualTimeNote('');
+                              }}
+                              className={`min-h-[34px] shrink-0 cursor-pointer rounded-lg px-3 text-xs font-semibold tabular-nums transition-colors ${
+                                active
+                                  ? 'bg-[#161815] text-white'
+                                  : 'bg-[#F5F2EB]/80 text-[#555852] hover:bg-[#EAE5D9] hover:text-[#161815]'
+                              }`}
+                            >
+                              {preset.label}
+                            </button>
+                          );
+                        })}
+                      </div>
+
+                      <form
+                        onSubmit={handleCheckManualTime}
+                        className="flex flex-wrap items-center gap-2"
+                      >
+                        <label htmlFor="manual-wib-time" className="text-[11px] font-medium text-[#756F65]">
+                          Cek jam lain:
+                        </label>
+                        <input
+                          id="manual-wib-time"
+                          type="time"
+                          value={manualTimeInput}
+                          onChange={(e) => setManualTimeInput(e.target.value)}
+                          aria-label="Masukkan jam WIB manual"
+                          className="min-h-[34px] rounded-lg border border-[#E5E0D5] bg-[#FBF9F5] px-2.5 text-xs font-semibold text-[#161815] tabular-nums focus:border-[#C58315] focus:outline-none"
+                        />
+                        <button
+                          type="submit"
+                          disabled={!manualTimeInput}
+                          className="min-h-[34px] cursor-pointer rounded-lg bg-[#161815] px-3 text-xs font-semibold text-white transition-colors hover:bg-[#C58315] disabled:cursor-not-allowed disabled:opacity-40"
+                        >
+                          Cek
+                        </button>
+                        {manualTimeNote && (
+                          <span className="text-[11px] font-semibold text-[#9A630A] tabular-nums">
+                            {manualTimeNote}
+                          </span>
+                        )}
+                      </form>
                     </div>
 
                     {/* 5. Dual Charts Grid */}
@@ -1091,7 +1258,7 @@ export default function DashboardView({ user, onLogout, locationState, onDetectL
             >
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <h1 className="text-base font-bold tracking-tight text-[#161815]">
-                  Pengaturan &amp; Koneksi Data
+                  Konfigurasi &amp; Koneksi Data
                 </h1>
                 {dbInfo && (
                   <span className="rounded-full border border-[#E5E0D5] bg-[#FBF9F5] px-3 py-1 text-[11px] font-semibold text-[#555852]">
@@ -1474,7 +1641,7 @@ export default function DashboardView({ user, onLogout, locationState, onDetectL
                 type="submit"
                 className="inline-flex min-h-[42px] cursor-pointer items-center justify-center rounded-xl bg-[#161815] px-6 text-xs font-semibold text-white transition-colors hover:bg-[#C58315]"
               >
-                Simpan Pengaturan
+                Simpan Konfigurasi
               </button>
             </form>
           )}
