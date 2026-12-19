@@ -4,6 +4,7 @@ import os from 'node:os';
 import { createMqttBridge } from './mqttBridge.js';
 import { attachWsBroker } from './wsBroker.js';
 import { getDbInfo, initDb, loadDb, saveDb } from './db.js';
+import { buildSystemPrompt, generateLlmReply, getLlmConfig } from './llmService.js';
 
 const PORT = Number(process.env.PORT || 3010);
 const BMKG_TTL_MS = 3 * 60 * 60 * 1000; // 3 jam
@@ -1018,6 +1019,70 @@ const server = http.createServer(async (req, res) => {
         return sendJson(res, 400, { error: 'Minimal 4 titik data dibutuhkan untuk evaluasi AI.' });
       }
       return sendJson(res, 200, { ok: true, evaluation });
+    }
+
+    // LLM ASSISTANT STATUS (tanpa mengekspos API key)
+    if (req.method === 'GET' && pathname === '/api/llm/status') {
+      const cfg = await getLlmConfig();
+      return sendJson(res, 200, {
+        ok: true,
+        ready: cfg.ready,
+        provider: cfg.provider,
+        label: cfg.label,
+        model: cfg.model,
+        isForeignHint: Boolean(cfg.isForeignHint),
+      });
+    }
+
+    // LLM RINGKASAN ANALISIS OTOMATIS
+    if (req.method === 'POST' && pathname === '/api/llm/analyze') {
+      const decision = evaluateDecision(db, { recordTransition: false });
+      const evaluation = evaluateAiModels(db.logs);
+      const bmkg = decorateBmkg(db.bmkg);
+      const systemPrompt = buildSystemPrompt({ db, decision, evaluation, bmkg });
+      try {
+        const result = await generateLlmReply({
+          systemPrompt,
+          messages: [
+            {
+              role: 'user',
+              content:
+                'Buat ringkasan analisis mikro-iklim Wadah A vs Wadah B saat ini dalam 3 bagian singkat: (1) Kondisi & Risiko Komoditas, (2) Rekomendasi Tindakan untuk Wadah B beserta alasannya, dan (3) Catatan Kualitas Data & Model ML.',
+            },
+          ],
+        });
+        return sendJson(res, 200, { ok: true, ...result });
+      } catch (err) {
+        return sendJson(res, 503, { error: err.message });
+      }
+    }
+
+    // LLM CHAT TANYA-JAWAB TERGROUNDING DATA AKTUAL
+    if (req.method === 'POST' && pathname === '/api/llm/chat') {
+      const body = await readBody(req);
+      const message = String(body.message || '').trim();
+      if (!message) {
+        return sendJson(res, 400, { error: 'Pertanyaan tidak boleh kosong.' });
+      }
+      const rawHistory = Array.isArray(body.history) ? body.history.slice(-8) : [];
+      const history = rawHistory
+        .filter((h) => h && (h.role === 'user' || h.role === 'assistant') && String(h.content || '').trim())
+        .map((h) => ({ role: h.role, content: String(h.content).slice(0, 1200) }));
+
+      const decision = evaluateDecision(db, { recordTransition: false });
+      const evaluation = evaluateAiModels(db.logs);
+      const bmkg = decorateBmkg(db.bmkg);
+      const systemPrompt = buildSystemPrompt({ db, decision, evaluation, bmkg });
+
+      try {
+        const result = await generateLlmReply({
+          systemPrompt,
+          messages: [...history, { role: 'user', content: message.slice(0, 1200) }],
+        });
+        return sendJson(res, 200, { ok: true, ...result });
+      } catch (err) {
+        return sendJson(res, 503, { error: err.message });
+      }
     }
 
     // LOG AKSI MANUAL

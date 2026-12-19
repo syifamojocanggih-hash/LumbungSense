@@ -1,7 +1,9 @@
 import { useEffect, useRef, useState } from 'react';
 import TelemetryChart from './dashboard/TelemetryChart';
-import AiAnalysisTab from './dashboard/AiAnalysisTab';
+import AiBungSenseTab from './dashboard/AiBungSenseTab';
 import DataHealthTab from './dashboard/DataHealthTab';
+import LogAuditTab from './dashboard/LogAuditTab';
+import DecisionHeroBanner from './dashboard/DecisionHeroBanner';
 import { apiClient } from '../utils/apiClient';
 import {
   SAMPLE_CSV,
@@ -11,9 +13,9 @@ import {
 
 const NAV_ITEMS = [
   { id: 'live', label: 'Pemantauan', short: 'Pantau' },
-  { id: 'ai', label: 'Prediksi & AI', short: 'AI' },
+  { id: 'ai', label: 'AI BungSense', short: 'BungSense' },
   { id: 'data', label: 'Data & BMKG', short: 'Data' },
-  { id: 'aksi', label: 'Log Aksi', short: 'Aksi' },
+  { id: 'aksi', label: 'Log Audit', short: 'Audit' },
   { id: 'pengaturan', label: 'Pengaturan', short: 'Atur' },
 ];
 
@@ -28,8 +30,9 @@ function SidebarIcon({ id }) {
       );
     case 'ai':
       return (
-        <svg className={cls} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-          <path d="M4 19h16M7 15V9m5 6V5m5 10v-4" />
+        <svg className={cls} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+          <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2Z" />
+          <path d="M12 7.5l.9 2.1L15 10.5l-2.1.9L12 13.5l-.9-2.1L9 10.5l2.1-.9L12 7.5Z" />
         </svg>
       );
     case 'data':
@@ -76,26 +79,6 @@ function mapRawLogsToRows(rawLogs) {
       uptimeSec: r.uptime !== null && r.uptime !== undefined ? Number(r.uptime) : null,
     };
   });
-}
-
-function formatUptimeVerbose(seconds) {
-  if (seconds === null || seconds === undefined || Number.isNaN(Number(seconds))) {
-    return '0 menit';
-  }
-  const totalMin = Math.max(0, Math.floor(Number(seconds) / 60));
-  const hours = Math.floor(totalMin / 60);
-  const mins = totalMin % 60;
-  if (hours > 0) return `${hours} jam ${mins} menit`;
-  return `${mins} menit`;
-}
-
-function getSignalLevel(rssi) {
-  if (rssi === null || rssi === undefined || Number.isNaN(Number(rssi))) return 0;
-  const val = Number(rssi);
-  if (val >= -65) return 4;
-  if (val >= -75) return 3;
-  if (val >= -85) return 2;
-  return 1;
 }
 
 function toMinutesOfDay(str) {
@@ -214,7 +197,9 @@ export default function DashboardView({ user, onLogout, locationState, onDetectL
   const [copiedUrl, setCopiedUrl] = useState(false);
   const [copiedWsUrl, setCopiedWsUrl] = useState(false);
   const [savedNotice, setSavedNotice] = useState('');
-  const [commandBusy, setCommandBusy] = useState(false);
+  const [commandBusyKey, setCommandBusyKey] = useState('');
+  const [confirmOpenWadah, setConfirmOpenWadah] = useState('');
+  const [selectedTimeIdx, setSelectedTimeIdx] = useState(null);
 
   const [actionLogs, setActionLogs] = useState([]);
   const [incidents, setIncidents] = useState([]);
@@ -445,27 +430,29 @@ export default function DashboardView({ user, onLogout, locationState, onDetectL
   };
 
   const handleEmergencyCommand = async (wadah, command) => {
-    if (command === 'OPEN') {
-      const confirmed = window.confirm(
-        `Buka servo Lumbung ${wadah} sekarang? Pastikan tindakan ini aman untuk kondisi gudang.`
-      );
-      if (!confirmed) return;
+    if (command === 'OPEN' && confirmOpenWadah !== wadah) {
+      setConfirmOpenWadah(wadah);
+      return;
     }
+    setConfirmOpenWadah('');
 
     setDataError('');
-    setCommandBusy(true);
+    setSavedNotice('');
+    setCommandBusyKey(`${wadah}-${command}`);
     try {
       const res = await apiClient.deviceCommand(wadah, command);
       if (res.decision) setBackendDecision(res.decision);
       if (res.entry) setActionLogs((prev) => [res.entry, ...prev]);
-      setSavedNotice(command === 'OPEN'
-        ? `Perintah BUKA DARURAT Lumbung ${wadah} terkirim ke ESP8266.`
-        : `Perintah TUTUP Lumbung ${wadah} terkirim ke ESP8266.`);
-      setTimeout(() => setSavedNotice(''), 3500);
+      setSavedNotice(
+        command === 'OPEN'
+          ? `Perintah BUKA DARURAT Lumbung ${wadah} terkirim ke ESP8266.`
+          : `Perintah TUTUP Lumbung ${wadah} terkirim ke ESP8266.`
+      );
+      setTimeout(() => setSavedNotice(''), 4000);
     } catch (err) {
       setDataError(err.message);
     } finally {
-      setCommandBusy(false);
+      setCommandBusyKey('');
     }
   };
 
@@ -765,6 +752,15 @@ export default function DashboardView({ user, onLogout, locationState, onDetectL
             </div>
           )}
 
+          {savedNotice && (
+            <div
+              role="status"
+              className="rounded-2xl border border-emerald-200 bg-emerald-50 px-5 py-3 text-xs font-semibold text-emerald-800"
+            >
+              {savedNotice}
+            </div>
+          )}
+
           {isLoadingData && (
             <div
               role="status"
@@ -776,482 +772,283 @@ export default function DashboardView({ user, onLogout, locationState, onDetectL
 
           {activeTab === 'live' && latest && metrics && (
             <>
-              <section aria-label="Panel status saat ini" className="space-y-5">
-                {/* Banner Saran Aksi Gelap dengan Gauge RH */}
-                {(() => {
-                  const rhPct = Math.min(100, Math.max(0, Number(latest.rhB) || 0));
-                  const radius = 28;
-                  const circumference = 2 * Math.PI * radius;
-                  const dashOffset = circumference * (1 - rhPct / 100);
-                  const thresholdAngle = (Math.min(100, Math.max(0, Number(rhAmbang) || 70)) / 100) * 360;
-                  const ringColor = shouldOpenB ? '#E2A84B' : '#D99B38';
-                  const shortReason =
-                    Number(latest.rhB) <= rhAmbang
-                      ? `RH ${latest.rhB}% di bawah ambang ${rhAmbang}% · update ${latest.waktu}`
-                      : `${saranAlasan.replace(/\.$/, '')} · update ${latest.waktu}`;
+              {(() => {
+                const rhPct = Math.min(100, Math.max(0, Number(latest.rhB) || 0));
+                const radius = 30;
+                const circumference = 2 * Math.PI * radius;
+                const dashOffset = circumference * (1 - rhPct / 100);
+                const thresholdAngle = (Math.min(100, Math.max(0, Number(rhAmbang) || 70)) / 100) * 360;
+                const ringColor = shouldOpenB ? '#E2A84B' : '#D99B38';
+                const activeTimeIdx =
+                  selectedTimeIdx !== null && selectedTimeIdx >= 0 && selectedTimeIdx < rows.length
+                    ? selectedTimeIdx
+                    : Math.max(0, rows.length - 1);
 
-                  return (
-                    <div className="relative flex flex-col justify-between gap-5 overflow-hidden rounded-3xl bg-[#161815] px-6 py-5 text-white shadow-[0_6px_24px_rgba(22,24,21,0.12)] sm:flex-row sm:items-center sm:px-8 sm:py-6">
-                      {/* Dekorasi Lengkung Halus */}
-                      <div
-                        aria-hidden="true"
-                        className="pointer-events-none absolute -top-20 -right-12 h-64 w-64 rounded-full border border-[#C58315]/15"
-                      />
-                      <div
-                        aria-hidden="true"
-                        className="pointer-events-none absolute -top-10 -right-24 h-72 w-72 rounded-full border border-[#C58315]/10"
-                      />
+                const timeBtnIndices =
+                  rows.length <= 10
+                    ? rows.map((_, idx) => idx)
+                    : Array.from({ length: 8 }, (_, k) =>
+                        Math.round((k * (rows.length - 1)) / 7)
+                      ).filter((v, i, arr) => arr.indexOf(v) === i);
 
-                      <div className="relative flex items-center gap-5">
-                        {/* Circular RH Gauge */}
-                        <div className="relative flex h-[74px] w-[74px] shrink-0 items-center justify-center">
-                          <svg className="h-full w-full" viewBox="0 0 72 72" aria-hidden="true">
-                            <g transform="rotate(-90 36 36)">
-                              <circle
-                                cx="36"
-                                cy="36"
-                                r={radius}
-                                fill="none"
-                                stroke="#343631"
-                                strokeWidth="6"
-                              />
-                              <circle
-                                cx="36"
-                                cy="36"
-                                r={radius}
-                                fill="none"
-                                stroke={ringColor}
-                                strokeWidth="6"
-                                strokeLinecap="round"
-                                strokeDasharray={circumference}
-                                strokeDashoffset={dashOffset}
-                              />
-                              <line
-                                x1={36 + radius - 4.5}
-                                y1="36"
-                                x2={36 + radius + 4.5}
-                                y2="36"
-                                stroke="#FFFFFF"
-                                strokeWidth="2"
-                                strokeLinecap="round"
-                                transform={`rotate(${thresholdAngle} 36 36)`}
-                              />
-                            </g>
-                          </svg>
-                          <span className="absolute text-sm font-extrabold tracking-tight text-white tabular-nums">
-                            {latest.rhB}
-                            <span className="text-[10px] font-bold text-[#E5E0D5]">%</span>
-                          </span>
-                        </div>
+                return (
+                  <div className="space-y-5">
+                    {/* 1. CampusFlow-inspired Reactive Decision Hero Banner */}
+                    <DecisionHeroBanner
+                      latest={latest}
+                      bmkg={bmkg}
+                      rhAmbang={rhAmbang}
+                      shouldOpenB={shouldOpenB}
+                      saranAlasan={saranAlasan}
+                      onOpenPrediction={() => setActiveTab('data')}
+                      onOpenLog={() => setActiveTab('aksi')}
+                    />
 
-                        <div className="min-w-0 space-y-1">
-                          <h2 className="text-2xl font-extrabold tracking-tight text-white sm:text-[28px] sm:leading-tight">
-                            <span>{shouldOpenB ? 'Buka' : 'Tutup'} </span>
-                            <span className="text-[#E2A84B]">Wadah B</span>
-                          </h2>
-                          <p className="text-xs font-medium text-[#B8B3A8] sm:text-[13px]">
-                            {shortReason}
-                          </p>
-                        </div>
-                      </div>
-
-                      <div className="relative flex shrink-0 flex-wrap items-center gap-2.5">
-                        <button
-                          type="button"
-                          onClick={() => setActiveTab('ai')}
-                          className="inline-flex min-h-[42px] cursor-pointer items-center gap-2 rounded-full border border-white/20 bg-white/5 px-4 text-xs font-semibold text-white transition-all hover:border-white/35 hover:bg-white/10 active:scale-[0.98]"
-                        >
-                          <svg className="h-3.5 w-3.5 text-white" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                            <polyline points="3 17 9 11 13 15 21 7" />
-                          </svg>
-                          <span>Prediksi AI</span>
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => setActiveTab('aksi')}
-                          className="inline-flex min-h-[42px] cursor-pointer items-center gap-1.5 rounded-full bg-[#F5F2EB] px-5 text-xs font-bold text-[#161815] transition-all hover:bg-white active:scale-[0.98]"
-                        >
-                          <svg className="h-3.5 w-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.3">
-                            <path d="M12 5v14M5 12h14" />
-                          </svg>
-                          <span>Catat aksi</span>
-                        </button>
-                      </div>
-                    </div>
-                  );
-                })()}
-
-                <section
-                  aria-label="Kontrol servo darurat"
-                  className="rounded-3xl border border-[#E8C98E] bg-[#FFF9EE] p-5 shadow-[0_1px_3px_rgba(22,24,21,0.03)] sm:p-6"
-                >
-                  <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
-                    <div>
-                      <h2 className="text-sm font-extrabold text-[#161815]">Kontrol servo darurat</h2>
-                      <p className="mt-1 text-xs text-[#555852]">
-                        Setiap tombol hanya mengendalikan servo lumbung yang dipilih. Buka darurat menjadi override sampai ditutup kembali.
-                      </p>
-                    </div>
-                    <span className="rounded-full bg-white px-3 py-1 text-[11px] font-bold text-[#9A630A]">
-                      MQTT: {mqttStatus?.state === 'connected' ? 'Terhubung' : 'Belum terhubung'}
-                    </span>
-                  </div>
-                  <div className="mt-4 grid gap-3 sm:grid-cols-2">
-                    {['A', 'B'].map((wadah) => (
-                      <div key={wadah} className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#E8C98E]/80 bg-white p-4">
+                    {/* 2. Kontrol Servo Darurat */}
+                    <section
+                      aria-label="Kontrol servo darurat"
+                      className="rounded-2xl border border-[#F0DFBE] bg-[#FDF7EC] p-5 sm:p-6"
+                    >
+                      <div className="flex flex-col justify-between gap-2 sm:flex-row sm:items-center">
                         <div>
-                          <p className="text-xs font-bold text-[#161815]">Lumbung {wadah}</p>
-                          <p className="mt-1 text-[11px] text-[#8A867C]">Servo {wadah === 'A' ? 'D1 / GPIO5' : 'D6 / GPIO12'}</p>
-                        </div>
-                        <div className="flex flex-wrap gap-2">
-                          <button
-                            type="button"
-                            onClick={() => handleEmergencyCommand(wadah, 'OPEN')}
-                            disabled={commandBusy}
-                            className="min-h-[38px] cursor-pointer rounded-full border border-[#C05621] bg-[#FFF5F0] px-3.5 text-[11px] font-bold text-[#C05621] transition-colors hover:bg-[#FDE7DD] disabled:cursor-not-allowed disabled:opacity-60"
-                          >
-                            {commandBusy ? 'Mengirim...' : `BUKA ${wadah}`}
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => handleEmergencyCommand(wadah, 'CLOSE')}
-                            disabled={commandBusy}
-                            className="min-h-[38px] cursor-pointer rounded-full border border-[#D4CEC0] bg-white px-3.5 text-[11px] font-bold text-[#161815] transition-colors hover:border-[#161815] disabled:cursor-not-allowed disabled:opacity-60"
-                          >
-                            TUTUP {wadah}
-                          </button>
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-                </section>
-
-                {/* 4 Kartu Metrik Utama (KPI Cards) */}
-                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
-                  {/* Wadah A (Kontrol) */}
-                  {(() => {
-                    const overA = latest.rhA > rhAmbang;
-                    const pctA = Math.min(100, Math.max(0, Number(latest.rhA) || 0));
-                    const thrPos = Math.min(96, Math.max(4, Number(rhAmbang) || 70));
-                    return (
-                      <article className="flex flex-col justify-between rounded-3xl border border-[#E5E0D5] bg-white p-5 shadow-[0_1px_3px_rgba(22,24,21,0.03)]">
-                        <div className="flex items-center justify-between gap-2">
-                          <div className="flex items-center gap-2.5">
-                            <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-[#F5F2EB] text-[#161815]">
-                              <svg className="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                                <path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z" />
-                                <polyline points="3.27 6.96 12 12.01 20.73 6.96" />
-                                <line x1="12" y1="22.08" x2="12" y2="12" />
-                              </svg>
-                            </span>
-                            <div className="flex items-baseline gap-1.5">
-                              <span className="text-sm font-bold text-[#161815]">Wadah A</span>
-                              <span className="text-xs font-medium text-[#8A867C]">kontrol</span>
-                            </div>
-                          </div>
-                          <span className="text-xs font-medium text-[#8A867C] tabular-nums">
-                            {latest.waktu}
-                          </span>
-                        </div>
-
-                        <div className="mt-5 flex items-center justify-between gap-2">
-                          <span className="text-[36px] leading-none font-extrabold tracking-tight text-[#161815] tabular-nums">
-                            {latest.rhA}
-                            <span className="ml-0.5 text-lg font-bold">%</span>
-                          </span>
-                          <span className="rounded-full bg-[#F5F2EB] px-3 py-1 text-xs font-bold text-[#161815] tabular-nums">
-                            {latest.suhuA}°C
-                          </span>
-                        </div>
-
-                        <div className="mt-5">
-                          <div className="relative h-2 w-full rounded-full bg-[#F5F2EB]">
-                            <div
-                              className={`h-full rounded-full transition-all ${
-                                overA ? 'bg-[#C85A1E]' : 'bg-[#C58315]'
-                              }`}
-                              style={{ width: `${pctA}%` }}
-                            />
-                            <span
-                              aria-hidden="true"
-                              className="absolute -top-1 -bottom-1 w-[1.5px] bg-[#161815]"
-                              style={{ left: `${thrPos}%` }}
-                            />
-                          </div>
-                          <p className="mt-2 text-center text-[11px] font-medium text-[#8A867C] tabular-nums">
-                            ambang {rhAmbang}%
+                          <h2 className="text-sm font-extrabold text-[#161815]">
+                            Kontrol servo darurat
+                          </h2>
+                          <p className="mt-0.5 text-xs text-[#555852]">
+                            Buka darurat menjadi override sampai ditutup kembali.
                           </p>
                         </div>
-                      </article>
-                    );
-                  })()}
-
-                  {/* Wadah B (Perlakuan) */}
-                  {(() => {
-                    const overB = latest.rhB > rhAmbang;
-                    const pctB = Math.min(100, Math.max(0, Number(latest.rhB) || 0));
-                    const thrPos = Math.min(96, Math.max(4, Number(rhAmbang) || 70));
-                    return (
-                      <article className="flex flex-col justify-between rounded-3xl border border-[#E3B86A] bg-white p-5 shadow-[0_1px_3px_rgba(197,131,21,0.07)]">
-                        <div className="flex items-center justify-between gap-2">
-                          <div className="flex items-center gap-2.5">
-                            <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-[#FFF6E5] text-[#C58315]">
-                              <svg className="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                                <path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z" />
-                                <polyline points="3.27 6.96 12 12.01 20.73 6.96" />
-                                <line x1="12" y1="22.08" x2="12" y2="12" />
-                              </svg>
-                            </span>
-                            <div className="flex items-baseline gap-1.5">
-                              <span className="text-sm font-bold text-[#161815]">Wadah B</span>
-                              <span className="text-xs font-semibold text-[#C58315]">perlakuan</span>
-                            </div>
-                          </div>
-                          <span className="text-xs font-medium text-[#8A867C] tabular-nums">
-                            {latest.waktu}
-                          </span>
-                        </div>
-
-                        <div className="mt-5 flex items-center justify-between gap-2">
-                          <span className="text-[36px] leading-none font-extrabold tracking-tight text-[#161815] tabular-nums">
-                            {latest.rhB}
-                            <span className="ml-0.5 text-lg font-bold">%</span>
-                          </span>
-                          <span className="rounded-full bg-[#F5F2EB] px-3 py-1 text-xs font-bold text-[#161815] tabular-nums">
-                            {latest.suhuB}°C
-                          </span>
-                        </div>
-
-                        <div className="mt-5">
-                          <div className="relative h-2 w-full rounded-full bg-[#F5F2EB]">
-                            <div
-                              className={`h-full rounded-full transition-all ${
-                                overB ? 'bg-[#C85A1E]' : 'bg-[#C58315]'
-                              }`}
-                              style={{ width: `${pctB}%` }}
-                            />
-                            <span
-                              aria-hidden="true"
-                              className="absolute -top-1 -bottom-1 w-[1.5px] bg-[#161815]"
-                              style={{ left: `${thrPos}%` }}
-                            />
-                          </div>
-                          <p className="mt-2 text-center text-[11px] font-medium text-[#8A867C] tabular-nums">
-                            ambang {rhAmbang}%
-                          </p>
-                        </div>
-                      </article>
-                    );
-                  })()}
-
-                  {/* Cuaca BMKG */}
-                  <article className="flex flex-col justify-between rounded-3xl border border-[#E5E0D5] bg-white p-5 shadow-[0_1px_3px_rgba(22,24,21,0.03)]">
-                    <div className="flex items-center justify-between gap-2">
-                      <div className="flex items-center gap-2.5">
-                        <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-[#F5F2EB] text-[#161815]">
-                          {bmkg?.hujan ? (
-                            <svg className="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                              <path d="M20 16.2A4.5 4.5 0 0 0 17.5 8h-1.8A7 7 0 1 0 4 14.9" />
-                              <path d="M8 19v2m4-3v2m4-1v2" />
-                            </svg>
-                          ) : (
-                            <svg className="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                              <path d="M17.5 19H9a7 7 0 1 1 6.71-9h1.79a4.5 4.5 0 1 1 0 9Z" />
-                            </svg>
-                          )}
+                        <span className="inline-flex items-center gap-1.5 text-[11px] font-bold text-[#9A630A]">
+                          <span
+                            className={`h-2 w-2 rounded-full ${
+                              mqttStatus?.state === 'connected' ? 'bg-[#C58315]' : 'bg-[#D4CEC0]'
+                            }`}
+                          />
+                          MQTT: {mqttStatus?.state === 'connected' ? 'Terhubung' : 'Belum terhubung'}
                         </span>
-                        <span className="text-sm font-bold text-[#161815]">Cuaca</span>
                       </div>
-                      <button
-                        type="button"
-                        onClick={() => fetchBmkgForecast()}
-                        title={`Perbarui BMKG (${bmkgAgeMinutes ?? 0} menit lalu)`}
-                        className="cursor-pointer text-xs font-medium text-[#8A867C] transition-colors hover:text-[#C58315]"
-                      >
-                        {bmkgState.status === 'loading' ? 'Memuat...' : 'BMKG'}
-                      </button>
+
+                      <div className="mt-4 grid gap-4 md:grid-cols-2">
+                        {['A', 'B'].map((wadah) => {
+                          const isOpening = commandBusyKey === `${wadah}-OPEN`;
+                          const isClosing = commandBusyKey === `${wadah}-CLOSE`;
+                          const isAnyBusy = Boolean(commandBusyKey);
+                          const isConfirming = confirmOpenWadah === wadah;
+
+                          return (
+                            <div
+                              key={wadah}
+                              className="rounded-xl border border-[#EBE2CF] bg-white p-4"
+                            >
+                              <div>
+                                <p className="text-sm font-bold text-[#161815]">
+                                  Lumbung {wadah}
+                                </p>
+                                <p className="mt-0.5 text-[11px] font-medium text-[#8A867C]">
+                                  Servo {wadah === 'A' ? 'D1 / GPIO5' : 'D6 / GPIO12'}
+                                </p>
+                              </div>
+
+                              <div className="mt-4 grid grid-cols-2 gap-2.5">
+                                {isConfirming ? (
+                                  <>
+                                    <button
+                                      type="button"
+                                      onClick={() => handleEmergencyCommand(wadah, 'OPEN')}
+                                      disabled={isAnyBusy}
+                                      className="min-h-[38px] cursor-pointer rounded-lg bg-[#C05621] px-3 text-[11px] font-bold text-white transition-colors hover:bg-[#9E4518] disabled:cursor-not-allowed disabled:opacity-60"
+                                    >
+                                      {isOpening ? 'Mengirim...' : `Yakin BUKA ${wadah}?`}
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() => setConfirmOpenWadah('')}
+                                      className="min-h-[38px] cursor-pointer rounded-lg border border-[#D4CEC0] bg-white px-3 text-[11px] font-semibold text-[#555852] hover:border-[#161815]"
+                                    >
+                                      Batal
+                                    </button>
+                                  </>
+                                ) : (
+                                  <>
+                                    <button
+                                      type="button"
+                                      onClick={() => handleEmergencyCommand(wadah, 'OPEN')}
+                                      disabled={isAnyBusy}
+                                      className="min-h-[38px] cursor-pointer rounded-lg border border-[#E5BFB0] bg-[#FDF1EC] px-3 text-[11px] font-bold tracking-wide text-[#B8521E] transition-colors hover:bg-[#FADFD4] disabled:cursor-not-allowed disabled:opacity-60"
+                                    >
+                                      {isOpening ? 'Mengirim...' : `BUKA ${wadah}`}
+                                    </button>
+                                    <button
+                                      type="button"
+                                      onClick={() => handleEmergencyCommand(wadah, 'CLOSE')}
+                                      disabled={isAnyBusy}
+                                      className="min-h-[38px] cursor-pointer rounded-lg border border-[#D4CEC0] bg-white px-3 text-[11px] font-bold tracking-wide text-[#161815] transition-colors hover:border-[#161815] hover:bg-[#FBF9F5] disabled:cursor-not-allowed disabled:opacity-60"
+                                    >
+                                      {isClosing ? 'Mengirim...' : `TUTUP ${wadah}`}
+                                    </button>
+                                  </>
+                                )}
+                              </div>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </section>
+
+                    {/* 3. RH Dalam Wadah A vs B + 3 Kartu Ringkasan (T1 & T2) */}
+                    <section aria-label="Ringkasan perbandingan Wadah A dan B" className="space-y-3.5 pt-2">
+                      <div>
+                        <h2 className="text-xl font-extrabold tracking-tight text-[#161815]">
+                          RH Dalam Wadah A vs B
+                        </h2>
+                        <p className="mt-0.5 text-xs font-medium text-[#555852]">
+                          Ringkasan Perbandingan (T1 &amp; T2)
+                        </p>
+                      </div>
+
+                      <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+                        <article className="rounded-xl border border-[#E5E0D5] bg-white p-5 shadow-[0_1px_2px_rgba(22,24,21,0.03)]">
+                          <p className="text-xs font-medium text-[#555852]">Rata-rata RH</p>
+                          <div className="mt-2.5 grid grid-cols-2 items-baseline gap-3">
+                            <span className="text-[28px] leading-none font-extrabold tracking-tight text-[#161815] tabular-nums">
+                              {metrics.avgRhA}
+                              <span className="ml-0.5 text-sm font-bold">%</span>
+                            </span>
+                            <span className="border-l border-[#EFECE4] pl-3 text-[28px] leading-none font-extrabold tracking-tight text-[#B5750D] tabular-nums">
+                              {metrics.avgRhB}
+                              <span className="ml-0.5 text-sm font-bold">%</span>
+                            </span>
+                          </div>
+                        </article>
+
+                        <article className="rounded-xl border border-[#E5E0D5] bg-white p-5 shadow-[0_1px_2px_rgba(22,24,21,0.03)]">
+                          <p className="text-xs font-medium text-[#555852]">
+                            Sampel di atas ambang {rhAmbang}%
+                          </p>
+                          <div className="mt-2.5 grid grid-cols-2 items-baseline gap-3">
+                            <span className="text-[28px] leading-none font-extrabold tracking-tight text-[#161815] tabular-nums">
+                              {metrics.pctAboveA}
+                              <span className="ml-0.5 text-sm font-bold">%</span>
+                            </span>
+                            <span className="border-l border-[#EFECE4] pl-3 text-[28px] leading-none font-extrabold tracking-tight text-[#B5750D] tabular-nums">
+                              {metrics.pctAboveB}
+                              <span className="ml-0.5 text-sm font-bold">%</span>
+                            </span>
+                          </div>
+                        </article>
+
+                        <article className="rounded-xl border border-[#E5E0D5] bg-white p-5 shadow-[0_1px_2px_rgba(22,24,21,0.03)]">
+                          <p className="text-xs font-medium text-[#555852]">Aksi buka tercatat</p>
+                          <div className="mt-2.5 grid grid-cols-2 items-baseline gap-3">
+                            <span className="text-[28px] leading-none font-extrabold tracking-tight text-[#161815] tabular-nums">
+                              {metrics.ventCountA}
+                              <span className="ml-1 text-xs font-semibold text-[#555852]">kali</span>
+                            </span>
+                            <span className="border-l border-[#EFECE4] pl-3 text-[28px] leading-none font-extrabold tracking-tight text-[#B5750D] tabular-nums">
+                              {metrics.ventCountB}
+                              <span className="ml-1 text-xs font-semibold text-[#8A6D3B]">kali</span>
+                            </span>
+                          </div>
+                        </article>
+                      </div>
+                    </section>
+
+                    {/* 4. Shared Time Selector Strip */}
+                    <div className="flex items-center gap-2 overflow-x-auto rounded-xl border border-[#E5E0D5] bg-white px-4 py-2.5 shadow-[0_1px_2px_rgba(22,24,21,0.02)]">
+                      <span className="mr-1 shrink-0 text-xs font-semibold text-[#555852]">
+                        Pilih jam (WIB)
+                      </span>
+                      {timeBtnIndices.map((idx) => {
+                        const row = rows[idx];
+                        if (!row) return null;
+                        const active = idx === activeTimeIdx;
+                        return (
+                          <button
+                            key={`${row.id ?? idx}-${row.waktu}`}
+                            type="button"
+                            onClick={() => setSelectedTimeIdx(idx)}
+                            className={`min-h-[34px] shrink-0 cursor-pointer rounded-lg px-3 text-xs font-semibold tabular-nums transition-colors ${
+                              active
+                                ? 'bg-[#161815] text-white'
+                                : 'bg-[#F5F2EB]/80 text-[#555852] hover:bg-[#EAE5D9] hover:text-[#161815]'
+                            }`}
+                          >
+                            {row.waktu}
+                          </button>
+                        );
+                      })}
                     </div>
 
-                    {bmkg && (
-                      <>
-                        <div className="mt-5 flex items-center justify-between gap-2">
-                          <span className="text-[36px] leading-none font-extrabold tracking-tight text-[#161815] tabular-nums">
-                            {bmkg.rhLuar}
-                            <span className="ml-0.5 text-lg font-bold">%</span>
-                          </span>
-                          <span className="rounded-full bg-[#F5F2EB] px-3 py-1 text-xs font-bold text-[#161815] tabular-nums">
-                            {bmkg.suhuLuar}°C
-                          </span>
-                        </div>
-
-                        <div className="mt-5 flex items-center justify-between gap-2 border-t border-dashed border-[#E5E0D5] pt-3 text-xs">
-                          <button
-                            type="button"
-                            onClick={onDetectLocation}
-                            title={locationLabel || bmkg.locationLabel || adm4}
-                            className="inline-flex min-w-0 cursor-pointer items-center gap-1.5 font-medium text-[#343631] hover:text-[#C58315]"
-                          >
-                            <svg className="h-3.5 w-3.5 shrink-0 text-[#555852]" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                              <path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0Z" />
-                              <circle cx="12" cy="10" r="3" />
-                            </svg>
-                            <span className="truncate">
-                              {(locationLabel || bmkg.locationLabel || (adm4 ? `Wilayah ${adm4}` : 'Lokasi contoh'))
-                                .split(',')[0]
-                                .trim()}
-                            </span>
-                          </button>
-                          <span className="shrink-0 text-[11px] font-medium text-[#8A867C] tabular-nums">
-                            {bmkgAgeMinutes} mnt
-                          </span>
-                        </div>
-                      </>
-                    )}
-                  </article>
-
-                  {/* Sensor (RSSI & Uptime) */}
-                  {(() => {
-                    const signalLevel = getSignalLevel(latest.rssi);
-                    const barHeights = ['h-2', 'h-3.5', 'h-5', 'h-6.5'];
-                    return (
-                      <article className="flex flex-col justify-between rounded-3xl border border-[#E5E0D5] bg-white p-5 shadow-[0_1px_3px_rgba(22,24,21,0.03)]">
-                        <div className="flex items-center justify-between gap-2">
-                          <div className="flex items-center gap-2.5">
-                            <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-[#F5F2EB] text-[#161815]">
-                              <svg className="h-4 w-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                                <path d="M5 12.55a11 11 0 0 1 14.08 0" />
-                                <path d="M1.42 9a16 16 0 0 1 21.16 0" />
-                                <path d="M8.53 16.11a6 6 0 0 1 6.95 0" />
-                                <circle cx="12" cy="20" r="1" fill="currentColor" />
-                              </svg>
-                            </span>
-                            <span className="text-sm font-bold text-[#161815]">Sensor</span>
-                          </div>
-                        </div>
-
-                        <div className="mt-5 flex items-end justify-between gap-2">
-                          <span className="text-[36px] leading-none font-extrabold tracking-tight text-[#161815] tabular-nums">
-                            {latest.rssi !== null ? latest.rssi : 'N/A'}
-                            {latest.rssi !== null && (
-                              <span className="ml-1 text-lg font-bold text-[#8A867C]">dBm</span>
-                            )}
-                          </span>
-                          <div className="flex items-end gap-1 pb-0.5" aria-label={`Sinyal ${signalLevel} dari 4 bar`}>
-                            {barHeights.map((hCls, idx) => (
-                              <span
-                                key={hCls}
-                                className={`w-1.5 rounded-full ${hCls} ${
-                                  idx < signalLevel ? 'bg-[#C58315]' : 'bg-[#E5E0D5]'
-                                }`}
-                              />
-                            ))}
-                          </div>
-                        </div>
-
-                        <p className="mt-5 pt-3 text-xs font-medium text-[#8A867C]">
-                          Menyala {formatUptimeVerbose(latest.uptimeSec)}
-                        </p>
-                      </article>
-                    );
-                  })()}
-                </div>
-              </section>
-
-              <section className="grid gap-6 lg:grid-cols-12">
-                <div className="lg:col-span-7">
-                  <TelemetryChart
-                    title="RH Dalam Wadah A vs B"
-                    subtitle="Deret waktu kelembapan relatif, ambang batas, penanda aksi B, dan RH luar BMKG."
-                    data={chartRows}
-                    keyA="rhA"
-                    keyB="rhB"
-                    keyOutdoor={bmkg ? 'rhLuar' : undefined}
-                    unit="%"
-                    minAxis={Math.min(50, ...rhChartValues.map((v) => Math.floor(v - 3)))}
-                    maxAxis={Math.max(85, ...rhChartValues.map((v) => Math.ceil(v + 3)))}
-                    threshold={rhAmbang}
-                    showVentMarkers
-                    badgeLabel={dataset.isSample ? 'Contoh Uji' : 'Data Terukur'}
-                  />
-                </div>
-                <div className="lg:col-span-5">
-                  <TelemetryChart
-                    title="Suhu Dalam Wadah A vs B"
-                    subtitle="Grafik suhu pendukung pembacaan RH."
-                    data={rows}
-                    keyA="suhuA"
-                    keyB="suhuB"
-                    unit="°C"
-                    minAxis={Math.min(20, ...rows.map((r) => Math.floor(Math.min(r.suhuA, r.suhuB) - 2)))}
-                    maxAxis={Math.max(36, ...rows.map((r) => Math.ceil(Math.max(r.suhuA, r.suhuB) + 2)))}
-                    badgeLabel={dataset.isSample ? 'Contoh Uji' : 'Data Terukur'}
-                  />
-                </div>
-              </section>
-
-              <article className="overflow-x-auto rounded-2xl border border-[#E5E0D5] bg-white shadow-[0_1px_3px_rgba(22,24,21,0.03),0_4px_12px_rgba(22,24,21,0.02)]">
-                <div className="flex items-center justify-between border-b border-[#EFECE4] px-6 py-4">
-                  <h2 className="text-[15px] font-bold tracking-tight text-[#161815]">
-                    Ringkasan Perbandingan (T1 &amp; T2)
-                  </h2>
-                  <span className="text-[11px] font-medium text-[#8A867C]">
-                    {rows.length} titik pengamatan
-                  </span>
-                </div>
-                <table className="w-full min-w-[420px] border-collapse text-left text-xs sm:text-sm">
-                  <thead className="border-b border-[#E5E0D5] bg-[#FBF9F5] text-[11px] font-semibold uppercase tracking-wider text-[#555852]">
-                    <tr>
-                      <th className="px-6 py-3.5">Metrik</th>
-                      <th className="px-6 py-3.5 text-right">A (Kontrol)</th>
-                      <th className="px-6 py-3.5 text-right text-[#9A630A]">B (Perlakuan)</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-[#EFECE4]">
-                    <tr className="transition-colors hover:bg-[#FBF9F5]/80">
-                      <th scope="row" className="px-6 py-4 font-medium text-[#343631]">
-                        Rata-rata RH
-                      </th>
-                      <td className="px-6 py-4 text-right font-semibold text-[#161815] tabular-nums">
-                        {metrics.avgRhA}%
-                      </td>
-                      <td className="px-6 py-4 text-right font-bold text-[#9A630A] tabular-nums">
-                        {metrics.avgRhB}%
-                      </td>
-                    </tr>
-                    <tr className="transition-colors hover:bg-[#FBF9F5]/80">
-                      <th scope="row" className="px-6 py-4 font-medium text-[#343631]">
-                        % sampel di atas ambang ({rhAmbang}%)
-                      </th>
-                      <td className="px-6 py-4 text-right font-semibold text-[#161815] tabular-nums">
-                        {metrics.pctAboveA}%
-                      </td>
-                      <td className="px-6 py-4 text-right font-bold text-[#9A630A] tabular-nums">
-                        {metrics.pctAboveB}%
-                      </td>
-                    </tr>
-                    <tr className="transition-colors hover:bg-[#FBF9F5]/80">
-                      <th scope="row" className="px-6 py-4 font-medium text-[#343631]">
-                        Aksi buka tercatat (Log Aksi)
-                      </th>
-                      <td className="px-6 py-4 text-right font-semibold text-[#161815] tabular-nums">
-                        {metrics.ventCountA} kali
-                      </td>
-                      <td className="px-6 py-4 text-right font-bold text-[#9A630A] tabular-nums">
-                        {metrics.ventCountB} kali
-                      </td>
-                    </tr>
-                  </tbody>
-                </table>
-              </article>
+                    {/* 5. Dual Charts Grid */}
+                    <section className="grid gap-5 lg:grid-cols-12">
+                      <div className="lg:col-span-7">
+                        {(() => {
+                          const rawMinRh = Math.min(...rhChartValues);
+                          const rawMaxRh = Math.max(...rhChartValues);
+                          const rhSpan = rawMaxRh - rawMinRh;
+                          const rhPad = Math.max(2, Math.round(rhSpan * 0.14));
+                          const dynMinRh = Math.max(0, Math.floor(rawMinRh - rhPad));
+                          const dynMaxRh = Math.min(100, Math.ceil(rawMaxRh + rhPad));
+                          const safeMaxRh = dynMaxRh - dynMinRh < 8 ? Math.min(100, dynMinRh + 8) : dynMaxRh;
+                          return (
+                            <TelemetryChart
+                              title="Kelembapan Relatif (RH)"
+                              data={chartRows}
+                              keyA="rhA"
+                              keyB="rhB"
+                              keyOutdoor={bmkg ? 'rhLuar' : undefined}
+                              unit="%"
+                              minAxis={dynMinRh}
+                              maxAxis={safeMaxRh}
+                              threshold={rhAmbang}
+                              showVentMarkers
+                              activeIdx={activeTimeIdx}
+                              onSelectIdx={setSelectedTimeIdx}
+                            />
+                          );
+                        })()}
+                      </div>
+                      <div className="lg:col-span-5">
+                        {(() => {
+                          const tempVals = rows.flatMap((r) => [r.suhuA, r.suhuB]).filter(Number.isFinite);
+                          const rawMinT = tempVals.length ? Math.min(...tempVals) : 25;
+                          const rawMaxT = tempVals.length ? Math.max(...tempVals) : 33;
+                          const centerT = (rawMinT + rawMaxT) / 2;
+                          const halfSpanT = Math.max(1.5, (rawMaxT - rawMinT) * 0.8 + 0.6);
+                          return (
+                            <TelemetryChart
+                              title="Suhu"
+                              data={rows}
+                              keyA="suhuA"
+                              keyB="suhuB"
+                              unit="°C"
+                              minAxis={Number((centerT - halfSpanT).toFixed(1))}
+                              maxAxis={Number((centerT + halfSpanT).toFixed(1))}
+                              activeIdx={activeTimeIdx}
+                              onSelectIdx={setSelectedTimeIdx}
+                            />
+                          );
+                        })()}
+                      </div>
+                    </section>
+                  </div>
+                );
+              })()}
             </>
           )}
 
           {activeTab === 'ai' && (
-            <AiAnalysisTab
+            <AiBungSenseTab
+              user={user}
               rows={rows}
+              latest={latest}
+              metrics={metrics}
+              bmkg={bmkg}
               rhAmbang={rhAmbang}
               deltaMin={deltaMin}
-              outdoorRh={bmkg?.rhLuar}
+              shouldOpenB={shouldOpenB}
+              saranAlasan={saranAlasan}
+              onNavigateTab={(tabId) => setActiveTab(tabId)}
             />
           )}
 
@@ -1265,111 +1062,26 @@ export default function DashboardView({ user, onLogout, locationState, onDetectL
               onFetchBmkg={() => fetchBmkgForecast()}
               incidents={incidents}
               onAddIncident={handleAddIncident}
+              rhAmbang={rhAmbang}
+              deltaMin={deltaMin}
             />
           )}
 
           {activeTab === 'aksi' && (
-            <section className="space-y-6">
-              <form
-                onSubmit={handleAddAction}
-                className="rounded-2xl border border-[#E5E0D5] bg-white p-6 shadow-[0_1px_3px_rgba(22,24,21,0.03)]"
-              >
-                <h1 className="text-base font-bold tracking-tight text-[#161815]">
-                  Catat Aksi Buka / Tutup
-                </h1>
-                <div className="mt-4 grid gap-3 sm:grid-cols-4">
-                  <select
-                    value={nodeInput}
-                    onChange={(e) => setNodeInput(e.target.value)}
-                    aria-label="Pilih wadah"
-                    className="min-h-[42px] rounded-xl border border-[#E5E0D5] bg-[#FBF9F5] px-3.5 text-xs font-semibold text-[#161815] focus:border-[#C58315] focus:bg-white focus:outline-none"
-                  >
-                    <option value="Wadah A">Wadah A</option>
-                    <option value="Wadah B">Wadah B</option>
-                  </select>
-                  <select
-                    value={aksiInput}
-                    onChange={(e) => setAksiInput(e.target.value)}
-                    aria-label="Pilih tindakan"
-                    className="min-h-[42px] rounded-xl border border-[#E5E0D5] bg-[#FBF9F5] px-3.5 text-xs font-semibold text-[#161815] focus:border-[#C58315] focus:bg-white focus:outline-none"
-                  >
-                    <option value="BUKA">BUKA</option>
-                    <option value="TUTUP">TUTUP</option>
-                  </select>
-                  <input
-                    type="text"
-                    value={catatanInput}
-                    onChange={(e) => setCatatanInput(e.target.value)}
-                    placeholder="Catatan singkat atau gangguan..."
-                    className="min-h-[42px] rounded-xl border border-[#E5E0D5] bg-[#FBF9F5] px-3.5 text-xs text-[#161815] placeholder:text-[#8A867C] focus:border-[#C58315] focus:bg-white focus:outline-none"
-                  />
-                  <button
-                    type="submit"
-                    className="inline-flex min-h-[42px] cursor-pointer items-center justify-center rounded-full bg-gradient-to-b from-[#262924] to-[#161815] px-5 text-xs font-semibold text-white shadow-[0_2px_10px_rgba(22,24,21,0.16)] transition-all hover:from-[#D28E1C] hover:to-[#B5750D] hover:shadow-[0_4px_14px_rgba(197,131,21,0.28)] active:scale-[0.98]"
-                  >
-                    Simpan Aksi
-                  </button>
-                </div>
-              </form>
-
-              <div className="overflow-x-auto rounded-2xl border border-[#E5E0D5] bg-white shadow-[0_1px_3px_rgba(22,24,21,0.03)]">
-                <div className="flex items-center justify-between border-b border-[#EFECE4] px-6 py-4">
-                  <h2 className="text-[15px] font-bold tracking-tight text-[#161815]">
-                    Riwayat Aksi
-                  </h2>
-                  {actionLogs.length > 0 && (
-                    <button
-                      type="button"
-                      onClick={handleExportActionsCsv}
-                      className="cursor-pointer rounded-full border border-[#D4CEC0] bg-white px-4 py-1.5 text-xs font-semibold text-[#161815] shadow-2xs transition-all hover:border-[#161815] hover:bg-[#F5F2EB]/60 active:scale-[0.98]"
-                    >
-                      Ekspor CSV
-                    </button>
-                  )}
-                </div>
-
-                {actionLogs.length === 0 ? (
-                  <p className="p-6 text-sm text-[#555852]">
-                    Belum ada aksi buka/tutup yang dicatat pada sesi ini.
-                  </p>
-                ) : (
-                  <table className="w-full min-w-[540px] border-collapse text-left text-xs sm:text-sm">
-                    <thead className="border-b border-[#E5E0D5] bg-[#FBF9F5] text-[11px] font-semibold uppercase tracking-wider text-[#555852]">
-                      <tr>
-                        <th className="px-6 py-3.5">Waktu</th>
-                        <th className="px-6 py-3.5">Wadah</th>
-                        <th className="px-6 py-3.5">Aksi</th>
-                        <th className="px-6 py-3.5">Pencatat</th>
-                        <th className="px-6 py-3.5">Catatan</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-[#EFECE4]">
-                      {actionLogs.map((row) => (
-                        <tr key={row.id} className="transition-colors hover:bg-[#FBF9F5]">
-                          <td className="px-6 py-3.5 font-semibold text-[#161815] tabular-nums">
-                            {row.waktu}
-                          </td>
-                          <td className="px-6 py-3.5 font-medium text-[#343631]">{row.node}</td>
-                          <td className="px-6 py-3.5">
-                            <span
-                              className={`inline-flex rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${
-                                String(row.aksi).toUpperCase().includes('BUKA')
-                                  ? 'bg-[#FFF9EE] text-[#9A630A]'
-                                  : 'bg-[#F5F2EB] text-[#555852]'
-                              }`}
-                            >
-                              {row.aksi}
-                            </span>
-                          </td>
-                          <td className="px-6 py-3.5 text-[#555852]">{row.pencatat}</td>
-                          <td className="px-6 py-3.5 text-[#555852]">{row.catatan}</td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                )}
-              </div>
-            </section>
+            <LogAuditTab
+              bmkg={bmkg}
+              actionLogs={actionLogs}
+              rows={rows}
+              incidents={incidents}
+              nodeInput={nodeInput}
+              setNodeInput={setNodeInput}
+              aksiInput={aksiInput}
+              setAksiInput={setAksiInput}
+              catatanInput={catatanInput}
+              setCatatanInput={setCatatanInput}
+              onAddAction={handleAddAction}
+              onExportCsv={handleExportActionsCsv}
+            />
           )}
 
           {activeTab === 'pengaturan' && (
@@ -1462,7 +1174,7 @@ export default function DashboardView({ user, onLogout, locationState, onDetectL
                       <button
                         type="button"
                         onClick={onDetectLocation}
-                        className="min-h-[42px] shrink-0 cursor-pointer rounded-full border border-[#E8C98E] bg-[#FFF9EE] px-4 text-xs font-semibold text-[#9A630A] transition-all hover:bg-[#FBF3E2] active:scale-[0.98]"
+                        className="min-h-[42px] shrink-0 cursor-pointer rounded-xl border border-[#E8C98E] bg-[#FFF9EE] px-4 text-xs font-semibold text-[#9A630A] transition-colors hover:bg-[#FBF3E2]"
                       >
                         {locationState?.status === 'locating' ? 'Mendeteksi...' : 'Gunakan Lokasi Saat Ini'}
                       </button>
@@ -1470,7 +1182,7 @@ export default function DashboardView({ user, onLogout, locationState, onDetectL
                     <button
                       type="button"
                       onClick={() => fetchBmkgForecast(adm4)}
-                      className="min-h-[42px] shrink-0 cursor-pointer rounded-full border border-[#D4CEC0] bg-white px-4 text-xs font-semibold text-[#161815] shadow-2xs transition-all hover:border-[#161815] hover:bg-[#F5F2EB]/60 active:scale-[0.98]"
+                      className="min-h-[42px] shrink-0 cursor-pointer rounded-xl border border-[#D4CEC0] bg-white px-4 text-xs font-semibold text-[#161815] transition-colors hover:border-[#161815] hover:bg-[#FBF9F5]"
                     >
                       Cek BMKG
                     </button>
@@ -1568,7 +1280,7 @@ export default function DashboardView({ user, onLogout, locationState, onDetectL
                         <button
                           type="button"
                           onClick={handleCopyLocalUrl}
-                          className="min-h-[42px] shrink-0 cursor-pointer rounded-full border border-[#D4CEC0] bg-white px-4 text-xs font-semibold text-[#161815] shadow-2xs transition-all hover:border-[#161815] hover:bg-[#F5F2EB]/60 active:scale-[0.98]"
+                          className="min-h-[42px] shrink-0 cursor-pointer rounded-xl border border-[#D4CEC0] bg-white px-4 text-xs font-semibold text-[#161815] transition-colors hover:border-[#161815] hover:bg-[#FBF9F5]"
                         >
                           {copiedUrl ? 'Tersalin' : 'Salin URL'}
                         </button>
@@ -1595,7 +1307,7 @@ export default function DashboardView({ user, onLogout, locationState, onDetectL
                         <button
                           type="button"
                           onClick={handleCopyWsUrl}
-                          className="min-h-[42px] shrink-0 cursor-pointer rounded-full border border-[#D4CEC0] bg-white px-4 text-xs font-semibold text-[#161815] shadow-2xs transition-all hover:border-[#161815] hover:bg-[#F5F2EB]/60 active:scale-[0.98]"
+                          className="min-h-[42px] shrink-0 cursor-pointer rounded-xl border border-[#D4CEC0] bg-white px-4 text-xs font-semibold text-[#161815] transition-colors hover:border-[#161815] hover:bg-[#FBF9F5]"
                         >
                           {copiedWsUrl ? 'Tersalin' : 'Salin WS'}
                         </button>
@@ -1749,7 +1461,7 @@ export default function DashboardView({ user, onLogout, locationState, onDetectL
                       <button
                         type="button"
                         onClick={handleFetchEndpoint}
-                        className="min-h-[42px] shrink-0 cursor-pointer rounded-full border border-[#D4CEC0] bg-white px-4 text-xs font-semibold text-[#161815] shadow-2xs transition-all hover:border-[#161815] hover:bg-[#F5F2EB]/60 active:scale-[0.98]"
+                        className="min-h-[42px] shrink-0 cursor-pointer rounded-xl border border-[#D4CEC0] bg-white px-4 text-xs font-semibold text-[#161815] transition-colors hover:border-[#161815] hover:bg-[#FBF9F5]"
                       >
                         Tarik Data
                       </button>
@@ -1758,28 +1470,15 @@ export default function DashboardView({ user, onLogout, locationState, onDetectL
                 )}
               </div>
 
-              {savedNotice && (
-                <p className="rounded-xl border border-[#E8C98E] bg-[#FFF9EE] px-4 py-2.5 text-xs font-semibold text-[#9A630A]">
-                  {savedNotice}
-                </p>
-              )}
-
               <button
                 type="submit"
-                className="inline-flex min-h-[42px] cursor-pointer items-center justify-center rounded-full bg-gradient-to-b from-[#262924] to-[#161815] px-6 text-xs font-semibold text-white shadow-[0_2px_10px_rgba(22,24,21,0.16)] transition-all hover:from-[#D28E1C] hover:to-[#B5750D] hover:shadow-[0_4px_14px_rgba(197,131,21,0.28)] active:scale-[0.98]"
+                className="inline-flex min-h-[42px] cursor-pointer items-center justify-center rounded-xl bg-[#161815] px-6 text-xs font-semibold text-white transition-colors hover:bg-[#C58315]"
               >
                 Simpan Pengaturan
               </button>
             </form>
           )}
         </main>
-
-        <footer className="mt-auto border-t border-[#E5E0D5]/80 px-4 py-3.5 pb-20 text-[11px] text-[#8A867C] sm:px-6 md:pb-4 lg:px-8">
-          <div className="mx-auto flex max-w-7xl flex-col justify-between gap-1.5 sm:flex-row sm:items-center">
-            <p className="font-medium text-[#555852]">Sumber data prakiraan: BMKG</p>
-            <p>Studi pendahuluan, skala model, bukan gudang sungguhan</p>
-          </div>
-        </footer>
       </div>
 
       {/* Bottom Nav Mobile PWA (5 Menu) */}

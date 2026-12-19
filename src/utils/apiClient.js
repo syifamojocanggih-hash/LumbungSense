@@ -51,6 +51,10 @@ export const apiClient = {
   syncAppsScript: (url) =>
     request('/api/sync/apps-script', { method: 'POST', body: JSON.stringify({ url }) }),
   evaluateAi: () => request('/api/ai/evaluate'),
+  llmStatus: () => request('/api/llm/status'),
+  llmAnalyze: () => request('/api/llm/analyze', { method: 'POST' }),
+  llmChat: (message, history = []) =>
+    request('/api/llm/chat', { method: 'POST', body: JSON.stringify({ message, history }) }),
   addAction: (payload) =>
     request('/api/aksi', { method: 'POST', body: JSON.stringify(payload) }),
   addIncident: (keterangan) =>
