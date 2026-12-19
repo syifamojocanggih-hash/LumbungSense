@@ -84,9 +84,17 @@ export default function Navbar({ onOpenLogin }) {
           <a
             href="#beranda"
             onClick={() => setActiveSection('beranda')}
-            className="inline-flex min-h-[44px] items-center text-lg font-black tracking-tight text-[#161815]"
+            aria-label="Beranda LumbungSense"
+            className="inline-flex min-h-[44px] items-center gap-2.5"
           >
-            LumbungSense.
+            <img
+              src="/brand/lumbungsense-icon.svg"
+              alt=""
+              className="h-9 w-9 shrink-0 rounded-xl shadow-[0_2px_8px_rgba(14,52,66,0.16)]"
+            />
+            <span className="text-lg font-extrabold tracking-tight text-[#161815]">
+              Lumbung<span className="text-[#C58315]">Sense</span>
+            </span>
           </a>
 
           <nav aria-label="Navigasi utama" className="hidden items-center gap-2 md:flex">

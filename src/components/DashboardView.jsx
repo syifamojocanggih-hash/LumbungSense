@@ -603,12 +603,14 @@ export default function DashboardView({ user, onLogout, locationState, onDetectL
       >
         <div className="space-y-7">
           <div className="flex items-center gap-2.5 px-2.5">
-            <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-gradient-to-br from-[#D28E1C] to-[#B5750D] text-xs font-extrabold text-white shadow-[0_2px_8px_rgba(197,131,21,0.28)]">
-              LS
-            </span>
+            <img
+              src="/brand/lumbungsense-icon.svg"
+              alt="LumbungSense"
+              className="h-9 w-9 shrink-0 rounded-xl shadow-[0_2px_8px_rgba(14,52,66,0.18)]"
+            />
             <div className="leading-tight">
-              <span className="block text-[15px] font-bold tracking-tight text-[#161815]">
-                LumbungSense
+              <span className="block text-[15px] font-extrabold tracking-tight text-[#161815]">
+                Lumbung<span className="text-[#C58315]">Sense</span>
               </span>
               <span className="block text-[10px] font-medium text-[#555852]">
                 AIoT Mikro-Iklim
@@ -677,11 +679,15 @@ export default function DashboardView({ user, onLogout, locationState, onDetectL
       <div className="flex min-w-0 flex-1 flex-col">
         <header className="sticky top-0 z-20 flex h-16 items-center justify-between border-b border-[#E5E0D5] bg-[#FBF9F5]/95 px-4 backdrop-blur-md sm:px-6 lg:px-8">
           <div className="flex items-center gap-3">
-            <span className="flex items-center gap-2 text-base font-bold tracking-tight text-[#161815] md:hidden">
-              <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-gradient-to-br from-[#D28E1C] to-[#B5750D] text-[10px] font-extrabold text-white">
-                LS
+            <span className="flex items-center gap-2 text-base font-extrabold tracking-tight text-[#161815] md:hidden">
+              <img
+                src="/brand/lumbungsense-icon.svg"
+                alt="LumbungSense"
+                className="h-8 w-8 shrink-0 rounded-lg"
+              />
+              <span>
+                Lumbung<span className="text-[#C58315]">Sense</span>
               </span>
-              LumbungSense
             </span>
             <div className="hidden items-center gap-2.5 md:flex">
               <h1 className="text-lg font-extrabold tracking-tight text-[#161815]">

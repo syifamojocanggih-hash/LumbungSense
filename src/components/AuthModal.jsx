@@ -154,11 +154,13 @@ export default function AuthModal({ isOpen, initialMode = 'login', onClose, onSu
           <div className="relative z-10 space-y-6">
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-2.5">
-                <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-[#C58315] text-xs font-black text-white">
-                  LS
-                </span>
+                <img
+                  src="/brand/lumbungsense-icon-krem.svg"
+                  alt="LumbungSense"
+                  className="h-9 w-9 shrink-0 rounded-xl ring-1 ring-white/15"
+                />
                 <span className="text-lg font-extrabold tracking-tight text-white">
-                  LumbungSense
+                  Lumbung<span className="text-[#E5A12D]">Sense</span>
                 </span>
               </div>
 

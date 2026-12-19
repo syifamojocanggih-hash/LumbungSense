@@ -1,11 +1,15 @@
-const CACHE_NAME = 'lumbungsense-shell-v1';
+const CACHE_NAME = 'lumbungsense-shell-v2';
 const PRECACHE_URLS = [
   '/',
   '/index.html',
   '/manifest.webmanifest',
   '/favicon.svg',
+  '/favicon-32.png',
   '/icons/icon-192.png',
   '/icons/icon-512.png',
+  '/brand/lumbungsense-icon.svg',
+  '/brand/lumbungsense-icon-krem.svg',
+  '/brand/lumbungsense-horizontal.svg',
 ];
 
 self.addEventListener('install', (event) => {
